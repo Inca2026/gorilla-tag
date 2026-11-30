@@ -21,228 +21,834 @@
     );
   }
 
-  // === HUD STUDIO STATE & PRESETS ===
-  const DEFAULT_HUD_STUDIO = {
-    opacity: 90,
-    scale: 100,
-    radius: 10,
-    accent: "#33ff33",
-    showStats: true,
-    showLeaderboard: true,
-    showKeystrokes: false,
-    showHint: true
+  // === HUD STUDIO: POINTER DRAG & DROP BLOCKS + VARIABLES ENGINE ===
+  const DEFAULT_STUDIO_PROJECT = {
+    title: "MY CUSTOM HUD",
+    accent: "#4cc9f0",
+    liveEnabled: true,
+    pos: { left: "14px", top: "95px" },
+    variables: {
+      speedBoost: "1.0",
+      tagCount: "0",
+      statusText: "READY"
+    },
+    blocks: [
+      {
+        id: "blk_1",
+        type: "toggle",
+        label: "NIGHT VISION",
+        varName: "nightVisionOn",
+        actionType: "toggle_mod",
+        actionTarget: "nightvision"
+      },
+      {
+        id: "blk_2",
+        type: "slider",
+        label: "FOV ZOOM",
+        varName: "speedBoost",
+        min: 0.7,
+        max: 1.6,
+        step: 0.05,
+        actionType: "set_slider_mod",
+        actionTarget: "fov"
+      },
+      {
+        id: "blk_3",
+        type: "var_text",
+        label: "STATUS",
+        varName: "statusText"
+      },
+      {
+        id: "blk_4",
+        type: "stat_bn",
+        label: "BANANAS"
+      }
+    ]
   };
 
-  const HUD_PRESETS = {
-    default: {
-      opacity: 90,
-      scale: 100,
-      radius: 10,
-      accent: "#33ff33",
-      showStats: true,
-      showLeaderboard: true,
-      showKeystrokes: false,
-      showHint: true
-    },
-    streamer: {
-      opacity: 85,
-      scale: 105,
-      radius: 14,
-      accent: "#ffaa00",
-      showStats: true,
-      showLeaderboard: true,
-      showKeystrokes: true,
-      showHint: false
-    },
-    minimal: {
-      opacity: 65,
-      scale: 90,
-      radius: 6,
-      accent: "#9cff9c",
-      showStats: true,
-      showLeaderboard: false,
-      showKeystrokes: false,
-      showHint: false
-    },
-    neon: {
-      opacity: 95,
-      scale: 100,
-      radius: 16,
-      accent: "#00e5ff",
-      showStats: true,
-      showLeaderboard: true,
-      showKeystrokes: true,
-      showHint: true
+  let studioProject = loadStudioProject();
+  let selectedBlockId = studioProject.blocks[0]?.id || null;
+  let pendingDrag = null;
+  let suppressNextPaletteClick = false;
+
+  function loadStudioProject() {
+    try {
+      const raw = JSON.parse(localStorage.getItem("gtag_hud_studio") || "null");
+      if (raw && typeof raw === "object" && Array.isArray(raw.blocks)) {
+        return {
+          title: String(raw.title || "MY CUSTOM HUD").slice(0, 22),
+          accent: /^#[0-9a-fA-F]{6}$/.test(raw.accent) ? raw.accent : "#4cc9f0",
+          liveEnabled: raw.liveEnabled !== false,
+          pos: raw.pos && typeof raw.pos === "object" ? raw.pos : { left: "14px", top: "95px" },
+          variables: raw.variables && typeof raw.variables === "object" ? { ...raw.variables } : {},
+          blocks: raw.blocks
+        };
+      }
+    } catch (_) {}
+    return JSON.parse(JSON.stringify(DEFAULT_STUDIO_PROJECT));
+  }
+
+  function saveStudioProject() {
+    localStorage.setItem("gtag_hud_studio", JSON.stringify(studioProject));
+    renderLiveCustomHud();
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function createDefaultBlock(type) {
+    const id = `blk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+    const firstVar = Object.keys(studioProject.variables)[0] || "myVar";
+
+    switch (type) {
+      case "toggle":
+        return {
+          id,
+          type: "toggle",
+          label: "CUSTOM TOGGLE",
+          varName: firstVar,
+          actionType: "toggle_var",
+          actionTarget: "nightvision"
+        };
+      case "button":
+        return {
+          id,
+          type: "button",
+          label: "RUN ACTION",
+          varName: firstVar,
+          actionType: "inc_var",
+          actionTarget: "tag"
+        };
+      case "slider":
+        return {
+          id,
+          type: "slider",
+          label: "CUSTOM SLIDER",
+          varName: firstVar,
+          min: 0,
+          max: 100,
+          step: 1,
+          actionType: "set_var",
+          actionTarget: "fov"
+        };
+      case "var_text":
+        return {
+          id,
+          type: "var_text",
+          label: "VAR VALUE",
+          varName: firstVar
+        };
+      case "stat_bn":
+        return {
+          id,
+          type: "stat_bn",
+          label: "BANANA BALANCE"
+        };
+      case "stat_clock":
+        return {
+          id,
+          type: "stat_clock",
+          label: "LOCAL TIME"
+        };
+      default:
+        return {
+          id,
+          type: "var_text",
+          label: "BLOCK",
+          varName: firstVar
+        };
+    }
+  }
+
+  function isPointInsideRect(x, y, rect, pad = 8) {
+    return (
+      x >= rect.left - pad &&
+      x <= rect.right + pad &&
+      y >= rect.top - pad &&
+      y <= rect.bottom + pad
+    );
+  }
+
+  function getCanvasDropIndexAtPoint(x, y) {
+    const canvasEl = document.getElementById("hudstudio-drop-canvas");
+    if (!canvasEl) return studioProject.blocks.length;
+    const blockEls = Array.from(canvasEl.querySelectorAll(".hs-canvas-block"));
+    for (let i = 0; i < blockEls.length; i++) {
+      const r = blockEls[i].getBoundingClientRect();
+      if (y < r.top + r.height / 2) return i;
+    }
+    return blockEls.length;
+  }
+
+  function executeCustomBlockAction(block, overrideValue = null) {
+    if (!block) return;
+
+    if (block.type === "toggle") {
+      if (block.actionType === "toggle_mod" && block.actionTarget && typeof window.toggleMod === "function") {
+        window.toggleMod(block.actionTarget);
+        if (block.varName) {
+          studioProject.variables[block.varName] = window.gtagMods?.[block.actionTarget] ? "ON" : "OFF";
+        }
+      } else if (block.varName) {
+        const cur = String(studioProject.variables[block.varName] || "OFF").toUpperCase();
+        studioProject.variables[block.varName] = cur === "ON" || cur === "TRUE" || cur === "1" ? "OFF" : "ON";
+      }
+      saveStudioProject();
+      if (!document.getElementById("tab-hudstudio")?.classList.contains("gtag-hidden")) {
+        renderStudioVariables();
+      }
+      return;
+    }
+
+    if (block.type === "slider" && overrideValue !== null) {
+      if (block.varName) {
+        studioProject.variables[block.varName] = String(overrideValue);
+      }
+      if (block.actionType === "set_slider_mod" && block.actionTarget && typeof window.updateSliderMod === "function") {
+        window.updateSliderMod(block.actionTarget, Number(overrideValue));
+      }
+      saveStudioProject();
+      if (!document.getElementById("tab-hudstudio")?.classList.contains("gtag-hidden")) {
+        renderStudioVariables();
+      }
+      return;
+    }
+
+    if (block.type === "button") {
+      window.playTerminalSfx?.("click");
+      if (block.actionType === "inc_var" && block.varName) {
+        const num = parseFloat(studioProject.variables[block.varName] || "0") || 0;
+        studioProject.variables[block.varName] = String(Number((num + 1).toFixed(2)));
+      } else if (block.actionType === "reset_var" && block.varName) {
+        studioProject.variables[block.varName] = "0";
+      } else if (block.actionType === "play_sound") {
+        window.playMonkeSound?.(block.actionTarget || "tag");
+      } else if (block.actionType === "toggle_mod") {
+        window.toggleMod?.(block.actionTarget || "nightvision");
+      } else if (block.actionType === "toast") {
+        window.triggerModToast?.(studioProject.title, block.actionTarget || block.label);
+      }
+      saveStudioProject();
+      if (!document.getElementById("tab-hudstudio")?.classList.contains("gtag-hidden")) {
+        renderStudioVariables();
+      }
+    }
+  }
+
+  // === LIVE FLOATING CUSTOM HUD RENDERER ===
+  function renderLiveCustomHud() {
+    const layer = document.getElementById("gtag-custom-hud-layer");
+    if (!layer) return;
+
+    if (!studioProject.liveEnabled || studioProject.blocks.length === 0) {
+      layer.innerHTML = "";
+      return;
+    }
+
+    const accent = studioProject.accent || "#4cc9f0";
+    let card = document.getElementById("gtag-custom-hud-card");
+    if (!card) {
+      card = document.createElement("div");
+      card.id = "gtag-custom-hud-card";
+      card.className = "custom-hud-floating-card";
+      layer.appendChild(card);
+    }
+
+    card.style.borderColor = accent;
+    card.style.left = studioProject.pos?.left || "14px";
+    card.style.top = studioProject.pos?.top || "95px";
+    card.innerHTML = "";
+
+    const header = document.createElement("div");
+    header.className = "custom-hud-card-header";
+    header.style.borderBottomColor = accent;
+    header.style.color = accent;
+    header.innerHTML = `<span>${escapeHtml(studioProject.title)}</span><span style="font-size:6px; opacity:0.8;">DRAG</span>`;
+    card.appendChild(header);
+
+    let dragging = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
+    header.onmousedown = (e) => {
+      dragging = true;
+      const rect = card.getBoundingClientRect();
+      startX = e.clientX;
+      startY = e.clientY;
+      origLeft = rect.left;
+      origTop = rect.top;
+      e.preventDefault();
+    };
+    window.addEventListener("mousemove", (e) => {
+      if (!dragging) return;
+      const nextL = `${Math.max(0, Math.min(window.innerWidth - 90, origLeft + (e.clientX - startX)))}px`;
+      const nextT = `${Math.max(0, Math.min(window.innerHeight - 40, origTop + (e.clientY - startY)))}px`;
+      card.style.left = nextL;
+      card.style.top = nextT;
+      studioProject.pos = { left: nextL, top: nextT };
+    });
+    window.addEventListener("mouseup", () => {
+      if (!dragging) return;
+      dragging = false;
+      localStorage.setItem("gtag_hud_studio", JSON.stringify(studioProject));
+    });
+
+    const body = document.createElement("div");
+    body.className = "custom-hud-card-body";
+
+    studioProject.blocks.forEach((blk) => {
+      const row = document.createElement("div");
+      row.className = "custom-hud-row";
+
+      if (blk.type === "toggle") {
+        const isOn =
+          blk.actionType === "toggle_mod"
+            ? Boolean(window.gtagMods?.[blk.actionTarget])
+            : ["ON", "TRUE", "1"].includes(String(studioProject.variables[blk.varName] || "").toUpperCase());
+
+        const btn = document.createElement("button");
+        btn.className = `custom-hud-btn ${isOn ? "active" : ""}`;
+        btn.style.borderColor = accent;
+        if (isOn) {
+          btn.style.backgroundColor = accent;
+          btn.style.color = "#081014";
+        }
+        btn.textContent = `${blk.label}: ${isOn ? "ON" : "OFF"}`;
+        btn.onclick = () => executeCustomBlockAction(blk);
+        row.appendChild(btn);
+      } else if (blk.type === "button") {
+        const btn = document.createElement("button");
+        btn.className = "custom-hud-btn";
+        btn.style.borderColor = accent;
+        btn.textContent = blk.label;
+        btn.onclick = () => executeCustomBlockAction(blk);
+        row.appendChild(btn);
+      } else if (blk.type === "slider") {
+        const curVal =
+          blk.actionType === "set_slider_mod" && window.gtagMods?.[blk.actionTarget] !== undefined
+            ? window.gtagMods[blk.actionTarget]
+            : studioProject.variables[blk.varName] ?? blk.min ?? 0;
+
+        const top = document.createElement("div");
+        top.className = "custom-hud-slider-top";
+        top.innerHTML = `<span>${escapeHtml(blk.label)}</span><span style="color:${accent};">${escapeHtml(curVal)}</span>`;
+
+        const input = document.createElement("input");
+        input.type = "range";
+        input.min = blk.min ?? 0;
+        input.max = blk.max ?? 100;
+        input.step = blk.step ?? 1;
+        input.value = curVal;
+        input.style.accentColor = accent;
+        input.oninput = (e) => {
+          top.lastChild.textContent = e.target.value;
+          executeCustomBlockAction(blk, e.target.value);
+        };
+
+        row.appendChild(top);
+        row.appendChild(input);
+      } else if (blk.type === "var_text") {
+        const val = blk.varName in studioProject.variables ? studioProject.variables[blk.varName] : "—";
+        row.className = "custom-hud-stat-row";
+        row.innerHTML = `<span>${escapeHtml(blk.label)}:</span><span style="color:${accent};">${escapeHtml(val)}</span>`;
+      } else if (blk.type === "stat_bn") {
+        const bn = localStorage.getItem("gtag_bananas") || "0";
+        row.className = "custom-hud-stat-row";
+        row.innerHTML = `<span>${escapeHtml(blk.label)}:</span><span style="color:#ffe135;">${escapeHtml(bn)} BN</span>`;
+      } else if (blk.type === "stat_clock") {
+        const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        row.className = "custom-hud-stat-row";
+        row.innerHTML = `<span>${escapeHtml(blk.label)}:</span><span style="color:${accent};">${nowStr}</span>`;
+      }
+
+      body.appendChild(row);
+    });
+
+    card.appendChild(body);
+  }
+
+  // === HUD STUDIO WORKSPACE UI RENDERERS ===
+  function renderStudioVariables() {
+    const listEl = document.getElementById("hudstudio-var-list");
+    if (!listEl) return;
+    listEl.innerHTML = "";
+
+    const entries = Object.entries(studioProject.variables);
+    if (entries.length === 0) {
+      listEl.innerHTML = `<div style="font-size:6px; color:#778899;">NO VARIABLES YET</div>`;
+      return;
+    }
+
+    entries.forEach(([k, v]) => {
+      const chip = document.createElement("div");
+      chip.className = "hs-var-chip";
+      chip.innerHTML = `<span>$${escapeHtml(k)} = ${escapeHtml(v)}</span>`;
+      const del = document.createElement("button");
+      del.textContent = "×";
+      del.title = "Delete Variable";
+      del.onclick = () => {
+        delete studioProject.variables[k];
+        saveStudioProject();
+        renderStudioVariables();
+        renderStudioInspector();
+      };
+      chip.appendChild(del);
+      listEl.appendChild(chip);
+    });
+  }
+
+  function renderStudioCanvas() {
+    const canvasEl = document.getElementById("hudstudio-drop-canvas");
+    if (!canvasEl) return;
+    canvasEl.innerHTML = "";
+
+    if (studioProject.blocks.length === 0) {
+      canvasEl.innerHTML = `<div class="hs-canvas-empty">DRAG BLOCKS HERE OR CLICK + ON THE LEFT TO BUILD YOUR HUD MENU</div>`;
+      return;
+    }
+
+    studioProject.blocks.forEach((blk, idx) => {
+      const item = document.createElement("div");
+      item.className = `hs-canvas-block ${blk.id === selectedBlockId ? "selected" : ""}`;
+      item.dataset.blockIndex = String(idx);
+
+      const badgeMap = {
+        toggle: "TOGGLE",
+        button: "BUTTON",
+        slider: "SLIDER",
+        var_text: "VAR",
+        stat_bn: "BANANAS",
+        stat_clock: "CLOCK"
+      };
+
+      const meta = blk.varName ? `$${blk.varName}` : badgeMap[blk.type] || blk.type.toUpperCase();
+      item.innerHTML = `
+        <div class="hs-block-info">
+          <span class="hs-block-badge">${badgeMap[blk.type] || "BLOCK"}</span>
+          <span class="hs-block-title">${escapeHtml(blk.label)}</span>
+          <span class="hs-block-meta">${escapeHtml(meta)}</span>
+        </div>
+      `;
+
+      const controls = document.createElement("div");
+      controls.className = "hs-block-actions";
+
+      const delBtn = document.createElement("button");
+      delBtn.textContent = "✕";
+      delBtn.title = "Remove Block";
+      delBtn.onclick = (e) => {
+        e.stopPropagation();
+        studioProject.blocks.splice(idx, 1);
+        if (selectedBlockId === blk.id) {
+          selectedBlockId = studioProject.blocks[0]?.id || null;
+        }
+        saveStudioProject();
+        renderStudioCanvas();
+        renderStudioInspector();
+      };
+      controls.appendChild(delBtn);
+      item.appendChild(controls);
+
+      item.addEventListener("mousedown", (e) => {
+        if (e.button !== 0 || e.target.closest("button")) return;
+        e.preventDefault();
+        pendingDrag = {
+          source: "canvas",
+          fromIndex: idx,
+          blockId: blk.id,
+          label: blk.label,
+          startX: e.clientX,
+          startY: e.clientY,
+          active: false,
+          ghostEl: null
+        };
+      });
+
+      canvasEl.appendChild(item);
+    });
+  }
+
+  function renderStudioInspector() {
+    const panel = document.getElementById("hudstudio-prop-inspector");
+    if (!panel) return;
+
+    const blk = studioProject.blocks.find((b) => b.id === selectedBlockId);
+    if (!blk) {
+      panel.innerHTML = `<div style="font-size:6.5px; color:#88a8b8; line-height:1.5;">SELECT A BLOCK IN THE CANVAS TO EDIT ITS LABEL, VARIABLE, OR ACTION.</div>`;
+      return;
+    }
+
+    const varNames = Object.keys(studioProject.variables);
+    const varOptions = varNames
+      .map((v) => `<option value="${escapeHtml(v)}" ${blk.varName === v ? "selected" : ""}>$${escapeHtml(v)}</option>`)
+      .join("");
+
+    let html = `
+      <label class="hs-prop-label">BLOCK LABEL</label>
+      <input id="hs-prop-label-in" class="hs-prop-input" type="text" maxlength="20" value="${escapeHtml(blk.label)}" />
+    `;
+
+    if (["toggle", "button", "slider", "var_text"].includes(blk.type)) {
+      html += `
+        <label class="hs-prop-label">BOUND VARIABLE</label>
+        <select id="hs-prop-var-sel" class="hs-prop-select">
+          <option value="">(NONE)</option>
+          ${varOptions}
+        </select>
+      `;
+    }
+
+    if (blk.type === "toggle") {
+      html += `
+        <label class="hs-prop-label">ON CLICK ACTION</label>
+        <select id="hs-prop-act-sel" class="hs-prop-select">
+          <option value="toggle_var" ${blk.actionType === "toggle_var" ? "selected" : ""}>FLIP VARIABLE (ON/OFF)</option>
+          <option value="toggle_mod" ${blk.actionType === "toggle_mod" ? "selected" : ""}>TOGGLE GAME MOD</option>
+        </select>
+        <label class="hs-prop-label">MOD KEY (IF MOD)</label>
+        <input id="hs-prop-target-in" class="hs-prop-input" type="text" value="${escapeHtml(blk.actionTarget || "nightvision")}" placeholder="nightvision, crt, rainbow..." />
+      `;
+    } else if (blk.type === "button") {
+      html += `
+        <label class="hs-prop-label">BUTTON ACTION</label>
+        <select id="hs-prop-act-sel" class="hs-prop-select">
+          <option value="inc_var" ${blk.actionType === "inc_var" ? "selected" : ""}>VARIABLE +1</option>
+          <option value="reset_var" ${blk.actionType === "reset_var" ? "selected" : ""}>RESET VARIABLE TO 0</option>
+          <option value="play_sound" ${blk.actionType === "play_sound" ? "selected" : ""}>PLAY SOUNDBOARD SFX</option>
+          <option value="toggle_mod" ${blk.actionType === "toggle_mod" ? "selected" : ""}>TOGGLE GAME MOD</option>
+          <option value="toast" ${blk.actionType === "toast" ? "selected" : ""}>SHOW TOAST ALERT</option>
+        </select>
+        <label class="hs-prop-label">ACTION PARAM</label>
+        <input id="hs-prop-target-in" class="hs-prop-input" type="text" value="${escapeHtml(blk.actionTarget || "tag")}" placeholder="tag, win, nightvision..." />
+      `;
+    } else if (blk.type === "slider") {
+      html += `
+        <label class="hs-prop-label">SLIDER TARGET</label>
+        <select id="hs-prop-act-sel" class="hs-prop-select">
+          <option value="set_var" ${blk.actionType === "set_var" ? "selected" : ""}>UPDATE VARIABLE</option>
+          <option value="set_slider_mod" ${blk.actionType === "set_slider_mod" ? "selected" : ""}>CONTROL MOD SLIDER</option>
+        </select>
+        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:4px; margin-top:4px;">
+          <div><label class="hs-prop-label">MIN</label><input id="hs-prop-min" class="hs-prop-input" type="number" step="any" value="${blk.min ?? 0}" /></div>
+          <div><label class="hs-prop-label">MAX</label><input id="hs-prop-max" class="hs-prop-input" type="number" step="any" value="${blk.max ?? 100}" /></div>
+          <div><label class="hs-prop-label">STEP</label><input id="hs-prop-step" class="hs-prop-input" type="number" step="any" value="${blk.step ?? 1}" /></div>
+        </div>
+        <label class="hs-prop-label">MOD SLIDER (fov/contrast/bright)</label>
+        <input id="hs-prop-target-in" class="hs-prop-input" type="text" value="${escapeHtml(blk.actionTarget || "fov")}" />
+      `;
+    }
+
+    panel.innerHTML = html;
+
+    panel.querySelector("#hs-prop-label-in")?.addEventListener("input", (e) => {
+      blk.label = e.target.value || "BLOCK";
+      saveStudioProject();
+      renderStudioCanvas();
+    });
+    panel.querySelector("#hs-prop-var-sel")?.addEventListener("change", (e) => {
+      blk.varName = e.target.value;
+      saveStudioProject();
+      renderStudioCanvas();
+    });
+    panel.querySelector("#hs-prop-act-sel")?.addEventListener("change", (e) => {
+      blk.actionType = e.target.value;
+      saveStudioProject();
+    });
+    panel.querySelector("#hs-prop-target-in")?.addEventListener("input", (e) => {
+      blk.actionTarget = e.target.value.trim();
+      saveStudioProject();
+    });
+    panel.querySelector("#hs-prop-min")?.addEventListener("change", (e) => {
+      blk.min = Number(e.target.value);
+      saveStudioProject();
+    });
+    panel.querySelector("#hs-prop-max")?.addEventListener("change", (e) => {
+      blk.max = Number(e.target.value);
+      saveStudioProject();
+    });
+    panel.querySelector("#hs-prop-step")?.addEventListener("change", (e) => {
+      blk.step = Number(e.target.value) || 1;
+      saveStudioProject();
+    });
+  }
+
+  window.renderHudStudioWorkspace = function () {
+    studioProject = loadStudioProject();
+    if (!studioProject.blocks.some((b) => b.id === selectedBlockId)) {
+      selectedBlockId = studioProject.blocks[0]?.id || null;
+    }
+
+    const nameIn = document.getElementById("hudstudio-menu-name");
+    if (nameIn) nameIn.value = studioProject.title;
+
+    const colorIn = document.getElementById("hudstudio-accent-color");
+    if (colorIn) colorIn.value = studioProject.accent;
+
+    const liveBtn = document.getElementById("hudstudio-live-toggle");
+    if (liveBtn) {
+      liveBtn.textContent = `HUD: ${studioProject.liveEnabled ? "ON" : "OFF"}`;
+      liveBtn.classList.toggle("active", studioProject.liveEnabled);
+    }
+
+    renderStudioVariables();
+    renderStudioCanvas();
+    renderStudioInspector();
+    renderLiveCustomHud();
+  };
+
+  window.addHudStudioBlock = function (type, insertAtIndex = null) {
+    if (suppressNextPaletteClick) {
+      suppressNextPaletteClick = false;
+      return;
+    }
+    const newBlk = createDefaultBlock(type);
+    if (typeof insertAtIndex === "number" && insertAtIndex >= 0 && insertAtIndex <= studioProject.blocks.length) {
+      studioProject.blocks.splice(insertAtIndex, 0, newBlk);
+    } else {
+      studioProject.blocks.push(newBlk);
+    }
+    selectedBlockId = newBlk.id;
+    window.playTerminalSfx?.("click");
+    saveStudioProject();
+    renderStudioCanvas();
+    renderStudioInspector();
+  };
+
+  window.createHudStudioVariable = function () {
+    const nameEl = document.getElementById("hs-new-var-name");
+    const valEl = document.getElementById("hs-new-var-val");
+    const cleanName = (nameEl?.value || "").trim().replace(/[^a-zA-Z0-9_]/g, "").slice(0, 12);
+    if (!cleanName) {
+      window.triggerModToast?.("HUD STUDIO", "ENTER A VALID VARIABLE NAME.");
+      return;
+    }
+    studioProject.variables[cleanName] = (valEl?.value || "0").trim().slice(0, 16);
+    if (nameEl) nameEl.value = "";
+    if (valEl) valEl.value = "";
+    window.playTerminalSfx?.("click");
+    saveStudioProject();
+    renderStudioVariables();
+    renderStudioInspector();
+  };
+
+  window.clearHudStudioCanvas = function () {
+    studioProject.blocks = [];
+    selectedBlockId = null;
+    window.playTerminalSfx?.("close");
+    saveStudioProject();
+    renderStudioCanvas();
+    renderStudioInspector();
+  };
+
+  window.toggleHudStudioLiveMenu = function () {
+    studioProject.liveEnabled = !studioProject.liveEnabled;
+    window.playTerminalSfx?.("click");
+    saveStudioProject();
+    window.renderHudStudioWorkspace();
+  };
+
+  window.downloadHudStudioMenu = function () {
+    const payload = {
+      gorillaHudStudioVersion: "2.5",
+      type: "hud_menu",
+      author: window.getMyGorillaName?.() || "MONKE",
+      ...studioProject
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const slug = (studioProject.title || "custom-hud").toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    a.href = url;
+    a.download = `${slug}.hud.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    window.playTerminalSfx?.("open");
+    window.triggerModToast?.("HUD DOWNLOADED", `SAVED ${slug}.hud.json!`);
+  };
+
+  window.shareHudStudioMenuToChat = async function () {
+    const compact = {
+      title: studioProject.title,
+      accent: studioProject.accent,
+      variables: studioProject.variables,
+      blocks: studioProject.blocks
+    };
+    const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(compact))));
+    if (typeof window.sendSharedHudMenuPacket === "function") {
+      const ok = await window.sendSharedHudMenuPacket(studioProject.title, encoded);
+      if (ok) {
+        window.playTerminalSfx?.("open");
+        window.triggerModToast?.("HUD SHARED", `SHARED "${studioProject.title}" IN STUMP CHAT!`);
+        window.openGorillaApp?.("chat");
+        return;
+      }
+    }
+    window.triggerModToast?.("SHARE FAILED", "SIGN IN TO STUMP CHAT FIRST TO SHARE HUDS.");
+  };
+
+  window.importSharedHudMenu = function (encodedOrObj) {
+    try {
+      const parsed =
+        typeof encodedOrObj === "string"
+          ? JSON.parse(decodeURIComponent(escape(atob(encodedOrObj))))
+          : encodedOrObj;
+
+      if (!parsed || !Array.isArray(parsed.blocks)) return false;
+
+      studioProject = {
+        title: String(parsed.title || "SHARED HUD").slice(0, 22),
+        accent: /^#[0-9a-fA-F]{6}$/.test(parsed.accent) ? parsed.accent : "#4cc9f0",
+        liveEnabled: true,
+        pos: studioProject.pos || { left: "14px", top: "95px" },
+        variables: parsed.variables && typeof parsed.variables === "object" ? { ...parsed.variables } : {},
+        blocks: parsed.blocks
+      };
+      selectedBlockId = studioProject.blocks[0]?.id || null;
+      saveStudioProject();
+      window.renderHudStudioWorkspace();
+      window.triggerModToast?.("HUD INSTALLED", `LOADED "${studioProject.title}" INTO HUD STUDIO!`);
+      return true;
+    } catch (_) {
+      window.triggerModToast?.("IMPORT ERROR", "INVALID SHARED HUD DATA.");
+      return false;
     }
   };
 
-  function getHudStudioState() {
-    try {
-      const saved = JSON.parse(localStorage.getItem("gtag_hud_studio") || "null");
-      if (saved && typeof saved === "object") {
-        return { ...DEFAULT_HUD_STUDIO, ...saved };
-      }
-    } catch (_) {}
-    return { ...DEFAULT_HUD_STUDIO };
-  }
-
-  function saveHudStudioState(state) {
-    localStorage.setItem("gtag_hud_studio", JSON.stringify(state));
-  }
-
-  function hexToRgba(hex, alpha) {
-    const clean = (hex || "#33ff33").replace("#", "");
-    if (clean.length !== 6) return `rgba(13, 18, 13, ${alpha})`;
-    const r = parseInt(clean.slice(0, 2), 16);
-    const g = parseInt(clean.slice(2, 4), 16);
-    const b = parseInt(clean.slice(4, 6), 16);
-    return `rgba(${Math.round(r * 0.12)}, ${Math.round(g * 0.14)}, ${Math.round(b * 0.12)}, ${alpha})`;
-  }
-
   window.applyHudStudioSettings = function () {
-    const s = getHudStudioState();
-    const alpha = Math.max(0.25, Math.min(1, Number(s.opacity) / 100));
-    const scaleFactor = Math.max(0.75, Math.min(1.3, Number(s.scale) / 100));
-    const radiusPx = `${Math.max(0, Number(s.radius) || 0)}px`;
-    const accent = /^#[0-9a-fA-F]{6}$/.test(s.accent) ? s.accent : "#33ff33";
-    const bgTint = hexToRgba(accent, alpha);
-
-    const moduleMap = [
-      { id: "gtag-stats-hud", visible: s.showStats, origin: "top left" },
-      { id: "gtag-leaderboard", visible: s.showLeaderboard, origin: "top right" },
-      { id: "gtag-keystrokes", visible: s.showKeystrokes, origin: "bottom left" },
-      { id: "gtag-hud-hint", visible: s.showHint, origin: "bottom left" }
-    ];
-
-    moduleMap.forEach(({ id, visible, origin }) => {
-      const el = document.getElementById(id);
-      if (!el) return;
-
-      if (!isEditingHud) {
-        el.classList.toggle("gtag-hidden", !visible);
-      }
-
-      if (id === "gtag-keystrokes") {
-        el.style.transformOrigin = origin;
-        el.style.transform = `scale(${scaleFactor})`;
-        el.querySelectorAll(".gtag-key-cap").forEach((cap) => {
-          cap.style.borderColor = accent;
-          cap.style.borderRadius = radiusPx;
-          cap.style.backgroundColor = bgTint;
-        });
-      } else {
-        el.style.borderColor = accent;
-        el.style.borderRadius = radiusPx;
-        el.style.backgroundColor = bgTint;
-        el.style.transformOrigin = origin;
-        el.style.transform = `scale(${scaleFactor})`;
-      }
-    });
+    studioProject = loadStudioProject();
+    renderLiveCustomHud();
   };
 
   window.syncHudStudioUI = function () {
-    const s = getHudStudioState();
+    window.renderHudStudioWorkspace();
+  };
 
-    const opacitySlider = document.getElementById("slider-hud-opacity");
-    const opacityVal = document.getElementById("val-hud-opacity");
-    if (opacitySlider) opacitySlider.value = s.opacity;
-    if (opacityVal) opacityVal.textContent = `${s.opacity}%`;
+  function bindHudStudioDragAndInputs() {
+    const studioRoot = document.getElementById("tab-hudstudio");
+    // Block native OS drag-and-drop so the browser never shows the "No" (no-drop) badge
+    studioRoot?.addEventListener("dragstart", (e) => {
+      e.preventDefault();
+    });
 
-    const scaleSlider = document.getElementById("slider-hud-scale");
-    const scaleVal = document.getElementById("val-hud-scale");
-    if (scaleSlider) scaleSlider.value = s.scale;
-    if (scaleVal) scaleVal.textContent = `${s.scale}%`;
+    document.querySelectorAll(".hs-palette-block").forEach((el) => {
+      el.removeAttribute("draggable");
+      el.addEventListener("mousedown", (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        pendingDrag = {
+          source: "palette",
+          blockType: el.dataset.blockType || "toggle",
+          label: el.textContent.trim(),
+          startX: e.clientX,
+          startY: e.clientY,
+          active: false,
+          ghostEl: null
+        };
+      });
+    });
 
-    const radiusSlider = document.getElementById("slider-hud-radius");
-    const radiusVal = document.getElementById("val-hud-radius");
-    if (radiusSlider) radiusSlider.value = s.radius;
-    if (radiusVal) radiusVal.textContent = `${s.radius}px`;
+    window.addEventListener("mousemove", (e) => {
+      if (!pendingDrag) return;
+      const dist = Math.hypot(e.clientX - pendingDrag.startX, e.clientY - pendingDrag.startY);
 
-    const accentPicker = document.getElementById("picker-hud-accent");
-    const accentVal = document.getElementById("val-hud-accent");
-    if (accentPicker) accentPicker.value = s.accent;
-    if (accentVal) accentVal.textContent = String(s.accent).toUpperCase();
+      if (!pendingDrag.active && dist > 5) {
+        pendingDrag.active = true;
+        const ghost = document.createElement("div");
+        ghost.className = "hs-drag-ghost";
+        ghost.textContent = pendingDrag.label;
+        document.body.appendChild(ghost);
+        pendingDrag.ghostEl = ghost;
+      }
 
-    const toggleButtons = [
-      ["hud-toggle-stats", "MONKE STATS HUD", s.showStats],
-      ["hud-toggle-lb", "ONLINE LIST HUD", s.showLeaderboard],
-      ["hud-toggle-keys", "WASD KEYS HUD", s.showKeystrokes],
-      ["hud-toggle-hint", "SHORTCUT BAR", s.showHint]
-    ];
+      if (!pendingDrag.active) return;
 
-    toggleButtons.forEach(([btnId, label, isOn]) => {
-      const btn = document.getElementById(btnId);
-      if (btn) {
-        btn.textContent = `${label}: ${isOn ? "ON" : "OFF"}`;
-        btn.classList.toggle("active", Boolean(isOn));
+      if (pendingDrag.ghostEl) {
+        pendingDrag.ghostEl.style.left = `${e.clientX + 12}px`;
+        pendingDrag.ghostEl.style.top = `${e.clientY + 12}px`;
+      }
+
+      const dropCanvas = document.getElementById("hudstudio-drop-canvas");
+      if (dropCanvas) {
+        const overCanvas = isPointInsideRect(e.clientX, e.clientY, dropCanvas.getBoundingClientRect(), 10);
+        dropCanvas.classList.toggle("drag-over", overCanvas);
+
+        const blocks = Array.from(dropCanvas.querySelectorAll(".hs-canvas-block"));
+        blocks.forEach((b) => b.classList.remove("drop-target-hover"));
+        if (overCanvas && blocks.length > 0) {
+          const hoverIdx = getCanvasDropIndexAtPoint(e.clientX, e.clientY);
+          if (blocks[hoverIdx]) blocks[hoverIdx].classList.add("drop-target-hover");
+        }
       }
     });
-  };
 
-  window.updateHudStudioSetting = function (key, value) {
-    const s = getHudStudioState();
-    s[key] = key === "accent" ? String(value) : Number(value);
-    saveHudStudioState(s);
-    window.applyHudStudioSettings();
-    window.syncHudStudioUI();
-  };
+    window.addEventListener("mouseup", (e) => {
+      if (!pendingDrag) return;
+      const drag = pendingDrag;
+      pendingDrag = null;
 
-  window.toggleHudModuleVisibility = function (moduleKey) {
-    const s = getHudStudioState();
-    const map = {
-      stats: "showStats",
-      leaderboard: "showLeaderboard",
-      keystrokes: "showKeystrokes",
-      hint: "showHint"
-    };
-    const prop = map[moduleKey];
-    if (!prop) return;
+      drag.ghostEl?.remove();
+      const dropCanvas = document.getElementById("hudstudio-drop-canvas");
+      dropCanvas?.classList.remove("drag-over");
+      dropCanvas?.querySelectorAll(".hs-canvas-block").forEach((b) => b.classList.remove("drop-target-hover"));
 
-    s[prop] = !s[prop];
-    saveHudStudioState(s);
+      if (drag.source === "palette") {
+        if (drag.active) {
+          suppressNextPaletteClick = true;
+          setTimeout(() => {
+            suppressNextPaletteClick = false;
+          }, 80);
 
-    // Keep standard mod toggles aligned if present
-    if (window.gtagMods) {
-      if (moduleKey === "leaderboard") window.gtagMods.leaderboard = s[prop];
-      if (moduleKey === "keystrokes") window.gtagMods.keystrokes = s[prop];
-    }
+          if (dropCanvas && isPointInsideRect(e.clientX, e.clientY, dropCanvas.getBoundingClientRect(), 12)) {
+            const insertIdx = getCanvasDropIndexAtPoint(e.clientX, e.clientY);
+            suppressNextPaletteClick = false;
+            window.addHudStudioBlock(drag.blockType, insertIdx);
+          }
+        }
+        return;
+      }
 
-    window.playTerminalSfx?.("click");
-    window.applyHudStudioSettings();
-    window.syncHudStudioUI();
-  };
+      if (drag.source === "canvas") {
+        if (!drag.active) {
+          selectedBlockId = drag.blockId;
+          renderStudioCanvas();
+          renderStudioInspector();
+          return;
+        }
 
-  window.applyHudStudioPreset = function (presetName) {
-    const preset = HUD_PRESETS[presetName];
-    if (!preset) return;
-    saveHudStudioState({ ...preset });
-    if (window.gtagMods) {
-      window.gtagMods.leaderboard = preset.showLeaderboard;
-      window.gtagMods.keystrokes = preset.showKeystrokes;
-    }
-    window.playTerminalSfx?.("open");
-    window.applyHudStudioSettings();
-    window.syncHudStudioUI();
-    window.triggerModToast?.("HUD PRESET APPLIED", `LOADED ${presetName.toUpperCase()} LAYOUT.`);
-  };
-
-  window.resetHudStudio = function () {
-    localStorage.removeItem("gtag_hud_studio");
-    localStorage.removeItem("gtag_hud_positions");
-    DRAGGABLE_IDS.forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) {
-        el.style.left = "";
-        el.style.top = "";
-        el.style.right = "";
-        el.style.bottom = "";
+        if (dropCanvas && isPointInsideRect(e.clientX, e.clientY, dropCanvas.getBoundingClientRect(), 12)) {
+          let toIdx = getCanvasDropIndexAtPoint(e.clientX, e.clientY);
+          if (toIdx > drag.fromIndex) toIdx -= 1;
+          if (toIdx !== drag.fromIndex && toIdx >= 0 && toIdx < studioProject.blocks.length) {
+            const [moved] = studioProject.blocks.splice(drag.fromIndex, 1);
+            studioProject.blocks.splice(toIdx, 0, moved);
+            saveStudioProject();
+            renderStudioCanvas();
+          }
+        }
       }
     });
-    window.applyHudStudioSettings();
-    window.syncHudStudioUI();
-    window.playTerminalSfx?.("close");
-    window.triggerModToast?.("HUD STUDIO RESET", "RESTORED DEFAULT HUD STYLE & POSITIONS.");
-  };
+
+    document.getElementById("hudstudio-menu-name")?.addEventListener("input", (e) => {
+      studioProject.title = (e.target.value || "MY CUSTOM HUD").slice(0, 22);
+      saveStudioProject();
+    });
+
+    document.getElementById("hudstudio-accent-color")?.addEventListener("input", (e) => {
+      studioProject.accent = e.target.value || "#4cc9f0";
+      saveStudioProject();
+    });
+  }
+
+  // Keep live clock blocks ticking once per second
+  setInterval(() => {
+    if (studioProject.liveEnabled && studioProject.blocks.some((b) => b.type === "stat_clock" || b.type === "stat_bn")) {
+      renderLiveCustomHud();
+    }
+  }, 1000);
 
   // === KEYBINDS & REBINDING ===
   function updateKeybindUI() {
@@ -278,7 +884,7 @@
     }
   };
 
-  // === DRAGGABLE HUD MODULES ===
+  // === DRAGGABLE BUILT-IN HUD MODULES ===
   const DRAGGABLE_IDS = ["gtag-keystrokes", "gtag-leaderboard", "gtag-hud-hint", "gtag-stats-hud"];
 
   function loadSavedHudPositions() {
@@ -359,7 +965,6 @@
           if (el.dataset.wasHidden === "1") el.classList.add("gtag-hidden");
         }
       });
-      window.applyHudStudioSettings();
       overlay?.classList.remove("gtag-hidden");
     }
     if (toggleBtn) toggleBtn.textContent = isEditingHud ? "DONE MOVING HUD" : "MOVE HUD MODULES";
@@ -376,7 +981,6 @@
         el.style.bottom = "";
       }
     });
-    window.applyHudStudioSettings();
     if (typeof triggerModToast === "function") {
       triggerModToast("HUD RESET", "ALL HUD MODULES RETURNED TO DEFAULT CORNERS.");
     }
@@ -508,6 +1112,12 @@
           window.registerNormalAccount?.();
           return;
         }
+        if (activeId === "hs-new-var-name" || activeId === "hs-new-var-val") {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          window.createHudStudioVariable?.();
+          return;
+        }
       }
 
       e.stopImmediatePropagation();
@@ -549,8 +1159,8 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     initDraggableModules();
+    bindHudStudioDragAndInputs();
     updateKeybindUI();
-    window.applyHudStudioSettings();
-    window.syncHudStudioUI();
+    window.renderHudStudioWorkspace();
   });
 })();
