@@ -584,9 +584,9 @@ html, body {
 .icon-modfeat { border-color: #ff4444; background: linear-gradient(145deg, #381010, #180606); }
 .icon-hud { border-color: #4cc9f0; background: linear-gradient(145deg, #112a36, #071318); }
 .icon-sync { border-color: #90e0ef; background: linear-gradient(145deg, #142c33, #081317); }
-.icon-hat { border-color: #f77f00; background: linear-gradient(145deg, #36200a, #170d04); }
 .icon-settings { border-color: #adb5bd; background: linear-gradient(145deg, #25292d, #111315); }
 .icon-about { border-color: #c77dff; background: linear-gradient(145deg, #281638, #12091a); }
+.icon-signout { border-color: #ff7b00; background: linear-gradient(145deg, #361c08, #170b03); }
 .icon-play { border-color: #33ff33; color: #33ff33; background: linear-gradient(145deg, #1b3d1b, #0c1f0c); }
 
 .ios-app-label {
