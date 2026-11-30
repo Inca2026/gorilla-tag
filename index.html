@@ -3,51 +3,60 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Gorilla Tag Web</title>
+  <title>Gorilla Tag Web // Gorilla OS 2.0</title>
   <link rel="preconnect" href="https://googleapis.com" />
   <link href="https://googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=8" />
-<script>
-  window.addEventListener('error', function(e) {
-    alert('SCRIPT ERROR: ' + e.message + '\nFile: ' + e.filename + '\nLine: ' + e.lineno);
-  });
-</script>
+  <link rel="stylesheet" href="style.css?v=20" />
+  <script>
+    window.addEventListener('error', function(e) {
+      console.error('SCRIPT ERROR:', e.message, e.filename, e.lineno);
+    });
+  </script>
 </head>
 <body>
   <div id="unity-container">
     <canvas id="unity-canvas"></canvas>
+
+    <!-- POLISHED CRT BOOT SCREEN -->
     <div id="gtag-loading">
-      <div id="gtag-load-status">GORILLA OS BOOTING...</div>
-      <div class="gtag-bar-outer"><div id="gtag-bar-inner"></div></div>
+      <div class="boot-bezel-card">
+        <div class="boot-os-badge">GORILLA OS 2.0 // STUMP KERNEL</div>
+        <div id="gtag-load-status">INITIALIZING CRT DISPLAY...</div>
+        <div class="gtag-bar-outer"><div id="gtag-bar-inner"></div></div>
+        <div class="boot-sub-hint">PARALLEL CHUNK LOADER + INDEXEDDB CACHE ACTIVE</div>
+      </div>
     </div>
   </div>
 
+  <!-- SCREEN FILTERS & OVERLAYS -->
   <div id="crt-overlay" class="gtag-hidden"></div>
   <div id="gtag-crosshair" class="gtag-hidden">+</div>
   <div id="gtag-vignette" class="gtag-hidden"></div>
   <div id="gtag-speedlines" class="gtag-hidden"></div>
   <div id="gtag-cinematic" class="gtag-hidden"><div class="gtag-bar-top"></div><div class="gtag-bar-bottom"></div></div>
 
+  <!-- HUD MODULES -->
   <div id="gtag-keystrokes" class="gtag-hidden" title="Drag to move">
     <div></div><div class="gtag-key-cap" data-key="W">W</div><div></div>
     <div class="gtag-key-cap" data-key="A">A</div><div class="gtag-key-cap" data-key="S">S</div><div class="gtag-key-cap" data-key="D">D</div>
   </div>
-  <div id="gtag-hud-hint" title="Drag to move">[TAB] TERM | [T] CHAT | [B] SFX</div>
+  <div id="gtag-hud-hint" title="Drag to move">[TAB] HOME | [T] CHAT | [B] SFX</div>
   <div id="gtag-leaderboard" title="Drag to move">
     <div class="gtag-lb-header"><span>ONLINE MONKES</span><span id="lb-count">1 ONLINE</span></div>
     <div id="lb-list" class="gtag-lb-list"></div>
   </div>
 
-  <div id="gtag-hack-blackout" class="gtag-hidden">
-    <div style="font-size:14px; margin-bottom:12px;">⚠ SCREEN DISABLED ⚠</div>
-    <div style="font-size:8px; color:#ff8888;">GORILLA OS DISPLAY OVERRIDDEN BY REMOTE TERMINAL</div>
-  </div>
-  <div id="gtag-hack-indicators" class="gtag-hidden"></div>
-  <div id="gtag-puppet-banner" class="gtag-hidden">
-    <span id="puppet-target-name">PUPPETEERING: PLAYER [ESC TO STOP]</span>
-    <button class="gtag-btn hack-tab-btn" onclick="stopPuppetControl()">STOP</button>
+  <!-- POLISHED TEMP BAN OVERLAY -->
+  <div id="gtag-tempban-screen" class="gtag-hidden">
+    <div class="tempban-card">
+      <div class="tempban-badge">ACCESS SUSPENDED</div>
+      <div class="tempban-heading">TEMPORARILY BANNED</div>
+      <div id="tempban-reason-text" class="tempban-reason">YOU HAVE BEEN TEMPORARILY BANNED BY A MODERATOR.</div>
+      <div id="tempban-timer-text" class="tempban-timer">TIME REMAINING: 10:00</div>
+    </div>
   </div>
 
+  <!-- HUD EDIT & NOTIFICATION BANNERS -->
   <div id="gtag-hud-edit-banner" class="gtag-hidden">
     <span>DRAG ANY HUD MODULE TO REPOSITION</span>
     <button class="gtag-btn" onclick="toggleHudEditMode(false)">DONE</button>
@@ -56,23 +65,111 @@
     <div id="vip-flare-sender">[★] VIP BROADCAST</div>
     <div id="vip-flare-msg"></div>
   </div>
-  <div id="gtag-toast" class="gtag-hidden"><div id="gtag-toast-title">GORILLA OS</div><div id="gtag-toast-body"></div></div>
+  <div id="gtag-toast" class="gtag-hidden">
+    <div id="gtag-toast-title">GORILLA OS</div>
+    <div id="gtag-toast-body"></div>
+  </div>
 
+  <!-- GORILLA OS 2.0 iOS-STYLE CRT TERMINAL -->
   <div id="gtag-overlay" class="gtag-hidden">
-    <div class="gtag-terminal">
-      <div class="gtag-header">
-        <span>GORILLA OS v8.0</span>
-        <div style="display:flex; gap:4px; flex-wrap:wrap;">
-          <button id="btn-tab-chat" class="gtag-btn active" onclick="switchTab('chat')">CHAT</button>
-          <button id="btn-tab-sounds" class="gtag-btn" onclick="switchTab('sounds')">SOUNDS</button>
-          <button id="btn-tab-mods" class="gtag-btn" onclick="switchTab('mods')">MODS</button>
-          <button id="btn-tab-vip" class="gtag-btn vip-tab-btn" onclick="switchTab('vip')">[★ VIP]</button>
-          <button id="btn-tab-hack" class="gtag-btn hack-tab-btn" onclick="switchTab('hack')">[HACK]</button>
-          <button id="btn-tab-settings" class="gtag-btn" onclick="switchTab('settings')">SETTINGS</button>
-          <button id="btn-tab-about" class="gtag-btn" onclick="switchTab('about')">ABOUT</button>
+    <div class="gtag-terminal ios-device-shell">
+      <div class="crt-scanline-layer"></div>
+
+      <!-- iOS TOP STATUS BAR -->
+      <div class="ios-status-bar">
+        <div class="ios-status-left">
+          <span class="ios-signal-bars">▂▄▆█</span>
+          <span>STUMP-OS</span>
+        </div>
+        <div id="ios-status-clock" class="ios-status-center">12:00 PM</div>
+        <div class="ios-status-right">
+          <span id="ios-status-bananas" class="ios-bn-pill">0 BN</span>
+          <span class="ios-battery-icon">▮▮▮</span>
         </div>
       </div>
-      <div id="tab-chat">
+
+      <!-- iOS APP NAVIGATION HEADER (SHOWN INSIDE APPS) -->
+      <div id="ios-app-navbar" class="ios-app-navbar gtag-hidden">
+        <button class="ios-back-btn" onclick="openGorillaApp('home')">&lt; HOME</button>
+        <span id="ios-app-title" class="ios-app-title">APP</span>
+        <button class="ios-close-btn" onclick="toggleOverlay(false)" title="Resume Game">✕</button>
+      </div>
+
+      <!-- 4x3 (12-SLOT) iOS HOME SCREEN -->
+      <div id="tab-home" class="ios-homescreen">
+        <div class="ios-app-grid">
+          <button class="ios-app-tile" onclick="openGorillaApp('chat')">
+            <div class="ios-app-icon icon-chat">💬</div>
+            <span class="ios-app-label">CHAT</span>
+          </button>
+
+          <button class="ios-app-tile" onclick="openGorillaApp('sounds')">
+            <div class="ios-app-icon icon-sounds">🔊</div>
+            <span class="ios-app-label">SOUNDS</span>
+          </button>
+
+          <button class="ios-app-tile" onclick="openGorillaApp('mods')">
+            <div class="ios-app-icon icon-mods">🎛️</div>
+            <span class="ios-app-label">MODS</span>
+          </button>
+
+          <button class="ios-app-tile" onclick="openGorillaApp('vip')">
+            <div class="ios-app-icon icon-vip">★</div>
+            <span class="ios-app-label">VIP VAULT</span>
+          </button>
+
+          <button class="ios-app-tile" onclick="openGorillaApp('shop')">
+            <div class="ios-app-icon icon-shop">🍌</div>
+            <span class="ios-app-label">BN SHOP</span>
+          </button>
+
+          <button class="ios-app-tile" onclick="openGorillaApp('modfeatures')">
+            <div class="ios-app-icon icon-modfeat">🛡️</div>
+            <span class="ios-app-label">MOD FEAT</span>
+          </button>
+
+          <button class="ios-app-tile" onclick="toggleHudEditMode(true)">
+            <div class="ios-app-icon icon-hud">📐</div>
+            <span class="ios-app-label">HUD EDIT</span>
+          </button>
+
+          <button class="ios-app-tile" onclick="triggerManualCloudSync()">
+            <div class="ios-app-icon icon-sync">☁️</div>
+            <span class="ios-app-label">SYNC SAVE</span>
+          </button>
+
+          <button class="ios-app-tile" onclick="clearUnityCosmetics()">
+            <div class="ios-app-icon icon-hat">🧢</div>
+            <span class="ios-app-label">FIX HAT</span>
+          </button>
+
+          <button class="ios-app-tile" onclick="openGorillaApp('settings')">
+            <div class="ios-app-icon icon-settings">⚙️</div>
+            <span class="ios-app-label">SETTINGS</span>
+          </button>
+
+          <button class="ios-app-tile" onclick="openGorillaApp('about')">
+            <div class="ios-app-icon icon-about">📟</div>
+            <span class="ios-app-label">ABOUT OS</span>
+          </button>
+
+          <button class="ios-app-tile" onclick="toggleOverlay(false)">
+            <div class="ios-app-icon icon-play">▶</div>
+            <span class="ios-app-label">RESUME</span>
+          </button>
+        </div>
+
+        <!-- iOS DOCK -->
+        <div class="ios-dock">
+          <button class="ios-dock-btn" onclick="openGorillaApp('chat')" title="Chat">💬</button>
+          <button class="ios-dock-btn" onclick="openGorillaApp('sounds')" title="Soundboard">🔊</button>
+          <button class="ios-dock-btn" onclick="openGorillaApp('mods')" title="Mods">🎛️</button>
+          <button class="ios-dock-btn" onclick="openGorillaApp('settings')" title="Settings">⚙️</button>
+        </div>
+      </div>
+
+      <!-- APP 1: CHAT & SIGN-IN -->
+      <div id="tab-chat" class="ios-app-view gtag-hidden">
         <div id="matrix-login-box" class="gtag-panel-box">
           <div style="font-size:8px; margin-bottom:10px; color:#ffaa00;">SIGN IN WITH ELEMENT FOR [★ VIP] MODS &amp; CHAT</div>
           <div id="matrix-login-error" style="font-size:7px; margin-bottom:10px;"></div>
@@ -119,23 +216,26 @@
         </div>
       </div>
 
-      <div id="tab-sounds" class="gtag-hidden">
+      <!-- APP 2: SOUNDBOARD -->
+      <div id="tab-sounds" class="ios-app-view gtag-hidden">
         <div style="font-size:8px; margin-bottom:10px; color:#ffaa00;">MONKE SOUNDBOARD // ELEMENT VIP SOUNDS PLAY GLOBALLY!</div>
         <div class="gtag-mod-grid" style="max-height:260px;">
-          <button class="gtag-btn" onclick="playMonkeSound('tag')"> TAG SLAP!</button>
-          <button class="gtag-btn" onclick="playMonkeSound('roundstart')"> ROUND START</button>
-          <button class="gtag-btn" onclick="playMonkeSound('monke')"> OOH-OOH-AAH</button>
-          <button class="gtag-btn" onclick="playMonkeSound('lava')"> LAVA ALERT</button>
-          <button class="gtag-btn" onclick="playMonkeSound('computer')"> STUMP BEEP</button>
-          <button class="gtag-btn" onclick="playMonkeSound('win')"> LAST MONKE</button>
-          <button class="gtag-btn" onclick="playMonkeSound('banshee')"> [★] BANSHEE SCREAM</button>
-          <button class="gtag-btn" onclick="playMonkeSound('airhorn')"> [★] STUMP AIRHORN</button>
-          <button class="gtag-btn" onclick="playMonkeSound('shinyrock')"> [★] SHINY ROCK CHIME</button>
+          <button class="gtag-btn" onclick="playMonkeSound('tag')">TAG SLAP!</button>
+          <button class="gtag-btn" onclick="playMonkeSound('roundstart')">ROUND START</button>
+          <button class="gtag-btn" onclick="playMonkeSound('monke')">OOH-OOH-AAH</button>
+          <button class="gtag-btn" onclick="playMonkeSound('lava')">LAVA ALERT</button>
+          <button class="gtag-btn" onclick="playMonkeSound('computer')">STUMP BEEP</button>
+          <button class="gtag-btn" onclick="playMonkeSound('win')">LAST MONKE</button>
+          <button class="gtag-btn" onclick="playMonkeSound('banshee')">[★] BANSHEE SCREAM</button>
+          <button class="gtag-btn" onclick="playMonkeSound('airhorn')">[★] STUMP AIRHORN</button>
+          <button class="gtag-btn" onclick="playMonkeSound('shinyrock')">[★] SHINY ROCK CHIME</button>
         </div>
       </div>
-      <div id="tab-mods" class="gtag-hidden">
+
+      <!-- APP 3: STANDARD MODS -->
+      <div id="tab-mods" class="ios-app-view gtag-hidden">
         <div style="display:flex; justify-content:space-between; align-items:center; font-size:8px; margin-bottom:8px;">
-          <span>STANDARD MOD MENU</span>
+          <span>VISUAL &amp; AUDIO MODS</span>
           <div style="display:flex; gap:6px;">
             <button class="gtag-btn" style="font-size:7px;" onclick="saveModConfig()">SAVE CONFIG</button>
             <button class="gtag-btn" style="font-size:7px;" onclick="resetAllMods()">RESET</button>
@@ -172,13 +272,14 @@
         </div>
       </div>
 
-      <div id="tab-vip" class="gtag-hidden">
+      <!-- APP 4: VIP VAULT -->
+      <div id="tab-vip" class="ios-app-view gtag-hidden">
         <div id="vip-locked-view" class="gtag-vip-lock-card">
           <div style="font-size:10px; color:#ffaa00; margin-bottom:10px;">[★] ELEMENT ACCOUNT REQUIRED</div>
           <div style="font-size:8px; line-height:1.8; color:#ddd; margin-bottom:14px;">
-            GUEST ACCOUNTS CANNOT ACCESS THE VIP VAULT. SIGN IN WITH A FREE ELEMENT / MATRIX ACCOUNT IN THE CHAT TAB TO UNLOCK 10 EXCLUSIVE MODS, GLOBAL BROADCAST FLARES, AND VIP SOUNDS!
+            GUEST ACCOUNTS CANNOT ACCESS THE VIP VAULT. SIGN IN WITH A FREE ELEMENT / MATRIX ACCOUNT IN THE CHAT APP TO UNLOCK 10 EXCLUSIVE MODS, GLOBAL BROADCAST FLARES, AND VIP SOUNDS!
           </div>
-          <button class="gtag-btn vip-tab-btn" onclick="switchTab('chat')">GO TO ELEMENT SIGN IN</button>
+          <button class="gtag-btn vip-tab-btn" onclick="openGorillaApp('chat')">GO TO ELEMENT SIGN IN</button>
         </div>
         <div id="vip-unlocked-view" class="gtag-hidden">
           <div style="font-size:8px; color:#ffaa00; margin-bottom:8px;">[★] ELEMENT VIP EXCLUSIVE MODS</div>
@@ -202,43 +303,60 @@
         </div>
       </div>
 
-      <div id="tab-hack" class="gtag-hidden">
-        <div id="hack-locked-view" class="gtag-panel-box" style="border-color:#ff4444; text-align:center; padding:16px;">
-          <div style="font-size:9px; color:#ff4444; margin-bottom:10px;">⚠ MONKE HACK TERMINAL // CLASSIFIED</div>
-          <div id="hack-code-error" style="font-size:7px; color:#ff4444; margin-bottom:8px;"></div>
+      <!-- APP 5: BANANA COSMETIC SHOP (NO GAMBLING / STOCKS / ARCADE) -->
+      <div id="tab-shop" class="ios-app-view gtag-hidden">
+        <div id="banana-shop-container"></div>
+      </div>
+
+      <!-- APP 6: MOD FEATURES (TEMP BAN & BANANA OVERRIDE ONLY) -->
+      <div id="tab-modfeatures" class="ios-app-view gtag-hidden">
+        <div id="modfeatures-locked-view" class="gtag-panel-box" style="border-color:#ff4444; text-align:center; padding:16px;">
+          <div style="font-size:9px; color:#ff4444; margin-bottom:10px;">MODERATOR FEATURES // ACCESS REQUIRED</div>
+          <div id="modfeatures-code-error" style="font-size:7px; color:#ff4444; margin-bottom:8px;"></div>
           <div class="gtag-input-row" style="margin-bottom:10px;">
             <span style="color:#ff4444; font-size:8px;">CODE:</span>
-            <input id="hack-code-input" type="password" placeholder="ENTER SECRET CODE..." />
-            <button class="gtag-btn hack-tab-btn" onclick="unlockHackTerminal()">UNLOCK</button>
+            <input id="modfeatures-code-input" type="password" placeholder="ENTER MODERATOR CODE..." />
+            <button class="gtag-btn modfeat-tab-btn" onclick="unlockModFeatures()">UNLOCK</button>
           </div>
         </div>
 
-        <div id="hack-unlocked-view" class="gtag-hidden">
+        <div id="modfeatures-unlocked-view" class="gtag-hidden">
           <div style="display:flex; justify-content:space-between; align-items:center; font-size:8px; color:#ff4444; margin-bottom:8px;">
-            <span id="hack-selected-label">TARGET: ALL</span>
-            <button class="gtag-btn hack-tab-btn" style="font-size:7px;" onclick="triggerRemoteHack('clear')">RESTORE TARGET</button>
+            <span id="modfeatures-selected-label">TARGET: ALL</span>
+            <button class="gtag-btn modfeat-tab-btn" style="font-size:7px;" onclick="triggerTempUnban()">LIFT TEMP BAN</button>
           </div>
-          <div class="gtag-chat-layout">
+          <div class="gtag-chat-layout" style="height:215px;">
             <div class="gtag-room-sidebar" style="border-color:#551a1a;">
-              <div class="gtag-sidebar-head"><span>ONLINE TARGETS</span></div>
-              <div id="hack-target-list" style="display:flex; flex-direction:column; gap:5px; max-height:200px; overflow-y:auto;"></div>
+              <div class="gtag-sidebar-head"><span>ONLINE PLAYERS</span></div>
+              <div id="modfeatures-target-list" style="display:flex; flex-direction:column; gap:5px; max-height:175px; overflow-y:auto;"></div>
             </div>
-            <div class="gtag-chat-main">
-              <div class="gtag-mod-grid" style="grid-template-columns:1fr; max-height:220px;">
-                <button id="hack-btn-screen" class="gtag-btn hack-tab-btn" onclick="triggerRemoteHack('screen')">DISABLE SCREEN</button>
-                <button id="hack-btn-movement" class="gtag-btn hack-tab-btn" onclick="triggerRemoteHack('movement')">FREEZE MOVEMENT</button>
-                <button id="hack-btn-invert" class="gtag-btn hack-tab-btn" onclick="triggerRemoteHack('invert')">INVERT CONTROLS</button>
-                <button id="hack-btn-hud" class="gtag-btn hack-tab-btn" onclick="triggerRemoteHack('hud')">HIJACK HUD MODS</button>
-                <button id="hack-btn-puppet" class="gtag-btn hack-tab-btn" onclick="triggerRemoteHack('puppet')">CONTROL PLAYER</button>
+            <div class="gtag-chat-main" style="gap:10px;">
+              <div class="gtag-panel-box" style="border-color:#551a1a; margin-bottom:0;">
+                <div style="font-size:8px; color:#ff6666; margin-bottom:8px;">MODERATION // TEMP BAN</div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                  <button class="gtag-btn modfeat-tab-btn" onclick="triggerTempBan(5)">TEMP BAN (5 MIN)</button>
+                  <button class="gtag-btn modfeat-tab-btn" onclick="triggerTempBan(15)">TEMP BAN (15 MIN)</button>
+                  <button class="gtag-btn modfeat-tab-btn" onclick="triggerTempUnban()">UNBAN TARGET</button>
+                </div>
+              </div>
+              <div class="gtag-panel-box" style="border-color:#551a1a; margin-bottom:0;">
+                <div style="font-size:8px; color:#ff6666; margin-bottom:8px;">BANANA ECONOMY OVERRIDE</div>
+                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                  <input id="mod-bn-amt" type="number" min="0" value="100" style="width:105px; background:#0a0202; border:1px solid #ff4444; color:#ff6666; font-family:'Press Start 2P', monospace; font-size:9px; padding:6px;" />
+                  <button type="button" class="gtag-btn modfeat-tab-btn" onclick="setMyBananaCount()">SET MY BN</button>
+                  <button type="button" class="gtag-btn modfeat-tab-btn" onclick="setTargetBananaCount()">SET TARGET BN</button>
+                </div>
               </div>
             </div>
           </div>
         </div>
       </div>
-      <div id="tab-settings" class="gtag-hidden">
+
+      <!-- APP 7: SETTINGS -->
+      <div id="tab-settings" class="ios-app-view gtag-hidden">
         <div style="font-size:8px; margin-bottom:10px; color:#ffaa00;">KEYBINDS &amp; HUD MODULE LAYOUT</div>
         <div class="gtag-panel-box">
-          <div class="gtag-setting-row"><span>TOGGLE TERMINAL</span><button id="bind-btn-toggle" class="gtag-btn" onclick="startRebind('toggle')">[TAB]</button></div>
+          <div class="gtag-setting-row"><span>TOGGLE GORILLA OS</span><button id="bind-btn-toggle" class="gtag-btn" onclick="startRebind('toggle')">[TAB]</button></div>
           <div class="gtag-setting-row"><span>QUICK OPEN CHAT</span><button id="bind-btn-chat" class="gtag-btn" onclick="startRebind('chat')">[T]</button></div>
           <div class="gtag-setting-row"><span>QUICK SOUNDBOARD</span><button id="bind-btn-sounds" class="gtag-btn" onclick="startRebind('sounds')">[B]</button></div>
           <div class="gtag-setting-row">
@@ -252,28 +370,120 @@
         <button class="gtag-btn" style="font-size:7px;" onclick="resetKeybinds()">RESET DEFAULT KEYBINDS</button>
       </div>
 
-      <div id="tab-about" class="gtag-hidden">
-        <div style="font-size:8px; margin-bottom:10px; color:#ffaa00;">SYSTEM INFORMATION // GORILLA OS</div>
+      <!-- APP 8: ABOUT -->
+      <div id="tab-about" class="ios-app-view gtag-hidden">
+        <div style="font-size:8px; margin-bottom:10px; color:#ffaa00;">SYSTEM INFORMATION // GORILLA OS 2.0</div>
         <div class="gtag-panel-box">
-          <div class="gtag-about-line"><span class="gtag-about-highlight">OS VERSION:</span> GORILLA OS v8.0 (WEB EDITION)</div>
+          <div class="gtag-about-line"><span class="gtag-about-highlight">OS VERSION:</span> GORILLA OS 2.0 (CRT iOS EDITION)</div>
           <div class="gtag-about-line"><span class="gtag-about-highlight">ACCOUNT STATUS:</span> <span id="about-account-status">GUEST</span></div>
-          <div class="gtag-about-line"><span class="gtag-about-highlight">TELEMETRY RELAY:</span> GLOBAL VIP SFX, PUPPET HACKS &amp; OFFLINE BEACON</div>
+          <div class="gtag-about-line"><span class="gtag-about-highlight">SERVER SYNC:</span> #STUMP-NETWORK-DATA ROOM STATE + INDEXEDDB CACHE</div>
           <div style="font-size:8px; color:#ffaa00; margin-top:8px;">CHANGELOG</div>
           <div class="gtag-changelog-box">
-            <div class="gtag-log-entry"><span class="gtag-log-ver">[v8.0]</span> ADDED REMOTE PLAYER PUPPET CONTROL TO [HACK] TERMINAL &amp; FIXED HELD-KEY RELEASE ON MOVEMENT FREEZE.</div>
-            <div class="gtag-log-entry"><span class="gtag-log-ver">[v7.9]</span> ADDED SECRET-CODE PROTECTED [HACK] TERMINAL WITH TARGET SELECTOR &amp; ON-SCREEN BREACH INDICATORS.</div>
-            <div class="gtag-log-entry"><span class="gtag-log-ver">[v7.8]</span> MADE SOUNDBOARD EFFECTS GLOBAL FOR ELEMENT VIP USERS VIA #STUMP-NETWORK-RANDOM.</div>
-            <div class="gtag-log-entry"><span class="gtag-log-ver">[v7.7]</span> STOPPED IDLE RELAY CONNECTIONS ON LOGIN SCREEN, ADDED SAVED GUEST DISPLAY NAMES &amp; 10-MIN INACTIVITY TIMEOUT.</div>
+            <div class="gtag-log-entry"><span class="gtag-log-ver">[v2.0]</span> REDESIGNED TERMINAL INTO 4x3 iOS SPRINGBOARD GRID WITH CRT/VHS SCANLINES, STATUS BAR, AND STREAMLINED MOD FEATURES.</div>
+            <div class="gtag-log-entry"><span class="gtag-log-ver">[v1.9]</span> ADDED #STUMP-NETWORK-DATA SERVER STORAGE SYNC AND PARALLEL INDEXEDDB GAME BOOT LOADER.</div>
           </div>
         </div>
       </div>
+
+      <!-- iOS HOME INDICATOR BAR -->
+      <div class="ios-home-indicator-wrap" onclick="openGorillaApp('home')" title="Return to Home Screen">
+        <div class="ios-home-indicator"></div>
+      </div>
     </div>
   </div>
-  <script src="soundboard.js?v=11"></script>
-  <script src="ui-keybinds.js?v=11"></script>
+
+  <!-- iOS APP ROUTER & STATUS CLOCK BRIDGE -->
+  <script>
+    (function initGorillaOSRouter() {
+      const APP_TITLES = {
+        chat: "STUMP CHAT",
+        sounds: "SOUNDBOARD",
+        mods: "VISUAL MODS",
+        vip: "[★] VIP VAULT",
+        shop: "BANANA SHOP",
+        modfeatures: "MOD FEATURES",
+        settings: "SETTINGS",
+        about: "ABOUT GORILLA OS"
+      };
+
+      window.openGorillaApp = function (appName) {
+        const target = appName || "home";
+        const homeEl = document.getElementById("tab-home");
+        const navBar = document.getElementById("ios-app-navbar");
+        const titleEl = document.getElementById("ios-app-title");
+
+        document.querySelectorAll(".ios-app-view").forEach((el) => el.classList.add("gtag-hidden"));
+
+        if (target === "home") {
+          homeEl?.classList.remove("gtag-hidden");
+          navBar?.classList.add("gtag-hidden");
+          window.playTerminalSfx?.("tab");
+          return;
+        }
+
+        homeEl?.classList.add("gtag-hidden");
+        navBar?.classList.remove("gtag-hidden");
+        if (titleEl) titleEl.textContent = APP_TITLES[target] || target.toUpperCase();
+
+        const viewEl = document.getElementById(`tab-${target}`);
+        viewEl?.classList.remove("gtag-hidden");
+        window.playTerminalSfx?.("tab");
+
+        if (target === "chat") {
+          const chatBox = document.getElementById("matrix-chat-box");
+          if (chatBox && !chatBox.classList.contains("gtag-hidden")) {
+            setTimeout(() => document.getElementById("chat-input")?.focus(), 15);
+          } else {
+            setTimeout(() => document.getElementById("matrix-user-input")?.focus(), 15);
+          }
+        } else if (target === "vip") {
+          setTimeout(() => document.getElementById("vip-flare-input")?.focus(), 15);
+        } else if (target === "modfeatures") {
+          window.renderModFeaturesTargetList?.();
+          setTimeout(() => document.getElementById("modfeatures-code-input")?.focus(), 15);
+        } else if (target === "shop") {
+          window.renderBananaShopApp?.();
+        }
+      };
+
+      window.triggerManualCloudSync = async function () {
+        window.playTerminalSfx?.("click");
+        if (window.GorillaStorage?.syncNow) {
+          const ok = await window.GorillaStorage.syncNow();
+          window.triggerModToast?.("CLOUD SYNC", ok ? "SAVE SYNCED TO SERVER." : "SIGN IN TO SYNC CLOUD SAVE.");
+        }
+      };
+
+      function updateStatusBar() {
+        const clockEl = document.getElementById("ios-status-clock");
+        if (clockEl) {
+          clockEl.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        }
+        const bnEl = document.getElementById("ios-status-bananas");
+        if (bnEl) {
+          bnEl.textContent = `${localStorage.getItem("gtag_bananas") || "0"} BN`;
+        }
+      }
+
+      setInterval(updateStatusBar, 1000);
+      document.addEventListener("DOMContentLoaded", () => {
+        updateStatusBar();
+        const origSwitch = window.switchTab;
+        window.switchTab = function (tabName) {
+          if (typeof origSwitch === "function") origSwitch(tabName);
+          window.openGorillaApp(tabName);
+        };
+      });
+    })();
+  </script>
+
+  <script src="soundboard.js?v=20"></script>
+  <script src="ui-keybinds.js?v=20"></script>
   <script src="storage.js?v=1"></script>
-  <script src="chat.js?v=11"></script>
-  <script src="banana-shop.js?v=11"></script>
+  <script src="chat.js?v=20"></script>
+  <script src="banana-shop.js?v=20"></script>
+
+  <!-- PARALLEL & CACHED UNITY BOOT LOADER -->
   <script>
     (async function bootGorillaTagUnity() {
       const DATA_VERSION = "v8";
