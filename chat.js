@@ -578,7 +578,12 @@
       );
 
       if (!createRes.ok) {
-        setLoginError("FAILED TO REGISTER ACCOUNT ON SERVER.");
+        const errData = await createRes.json().catch(() => ({}));
+        if (createRes.status === 403) {
+          setLoginError("RELAY BOT NEEDS MODERATOR (PL 50) IN #STUMP-NETWORK-DATA.");
+        } else {
+          setLoginError(`REGISTER FAILED (${createRes.status}): ${(errData.error || "SERVER ERROR").toUpperCase()}`);
+        }
         return;
       }
 
@@ -593,6 +598,7 @@
       localStorage.setItem("gtag_normal_hash", passwordHash);
       localStorage.removeItem("gtag_mx_token");
       localStorage.removeItem("gtag_mx_user");
+      localStorage.removeItem("gtag_mx_device_id");
 
       setLoginError("");
       await enterConnectedSession();
@@ -667,6 +673,7 @@
       localStorage.setItem("gtag_normal_hash", expectedHash);
       localStorage.removeItem("gtag_mx_token");
       localStorage.removeItem("gtag_mx_user");
+      localStorage.removeItem("gtag_mx_device_id");
 
       setLoginError("");
       await enterConnectedSession();
@@ -677,7 +684,40 @@
     }
   };
 
-  // === ELEMENT VIP ACCOUNT LOGIN ===
+  // === HELPER: DELETE STALE "GORILLA OS WEB" DEVICES ON THIS ACCOUNT ===
+  async function pruneOldGorillaDevices(serverUrl, token, cleanUser, password, currentDeviceId) {
+    try {
+      const listRes = await fetch(`${serverUrl}/_matrix/client/v3/devices`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!listRes.ok) return;
+
+      const { devices = [] } = await listRes.json();
+      const staleIds = devices
+        .filter((d) => d.display_name === "Gorilla OS Web" && d.device_id !== currentDeviceId)
+        .map((d) => d.device_id);
+
+      if (staleIds.length === 0) return;
+
+      await fetch(`${serverUrl}/_matrix/client/v3/delete_devices`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          devices: staleIds,
+          auth: {
+            type: "m.login.password",
+            identifier: { type: "m.id.user", user: cleanUser },
+            password
+          }
+        })
+      });
+    } catch (_) {}
+  }
+
+  // === ELEMENT VIP ACCOUNT LOGIN (REUSES DEVICE ID & PRUNES STALE SESSIONS) ===
   window.loginElementAccount = async function () {
     const userInput = (document.getElementById("matrix-user-input")?.value || "").trim();
     const passInput = document.getElementById("matrix-pass-input")?.value || "";
@@ -690,22 +730,33 @@
     const cleanUser = userInput.startsWith("@") ? userInput : `@${userInput}:matrix.org`;
     const domain = cleanUser.split(":")[1] || "matrix.org";
     const serverUrl = domain === "matrix.org" ? DEFAULT_SERVER : `https://${domain}`;
+    const savedDeviceId = localStorage.getItem("gtag_mx_device_id") || "";
+
+    const loginBody = {
+      type: "m.login.password",
+      identifier: { type: "m.id.user", user: cleanUser },
+      password: passInput,
+      initial_device_display_name: "Gorilla OS Web"
+    };
+    if (savedDeviceId) {
+      loginBody.device_id = savedDeviceId;
+    }
 
     try {
       const res = await fetch(`${serverUrl}/_matrix/client/v3/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: "m.login.password",
-          identifier: { type: "m.id.user", user: cleanUser },
-          password: passInput,
-          initial_device_display_name: "Gorilla OS Web"
-        })
+        body: JSON.stringify(loginBody)
       });
 
       const data = await res.json();
       if (!res.ok || !data.access_token) {
-        setLoginError(data.error || "INVALID ELEMENT CREDENTIALS.");
+        const errMsg = data.error || "INVALID ELEMENT CREDENTIALS.";
+        if (errMsg.toLowerCase().includes("device")) {
+          setLoginError("DEVICE LIMIT HIT — SIGN OUT OLD SESSIONS IN ELEMENT SETTINGS ONCE.");
+        } else {
+          setLoginError(errMsg.toUpperCase());
+        }
         return;
       }
 
@@ -718,8 +769,14 @@
       localStorage.setItem("gtag_mx_token", activeToken);
       localStorage.setItem("gtag_mx_user", activeUserId);
       localStorage.setItem("gtag_mx_server", activeServer);
+      if (data.device_id) {
+        localStorage.setItem("gtag_mx_device_id", data.device_id);
+      }
       localStorage.removeItem("gtag_normal_user");
       localStorage.removeItem("gtag_normal_hash");
+
+      // Automatically clean up any leftover Gorilla OS devices on this account
+      pruneOldGorillaDevices(serverUrl, activeToken, cleanUser, passInput, data.device_id);
 
       setLoginError("");
       await enterConnectedSession();
@@ -728,11 +785,16 @@
     }
   };
 
-  window.logoutMatrixSession = function (reason = "") {
+  // === SIGN OUT & DELETE MATRIX DEVICE ON SERVER ===
+  window.logoutMatrixSession = async function (reason = "") {
     isSyncRunning = false;
     syncAbortCtrl?.abort();
     clearInterval(heartbeatTimer);
     clearTimeout(inactivityTimer);
+
+    const tokenToRevoke = activeToken;
+    const serverToRevoke = activeServer;
+    const wasVipDevice = Boolean(tokenToRevoke && !isNormalAccount);
 
     activeToken = "";
     activeUserId = "";
@@ -743,8 +805,22 @@
 
     localStorage.removeItem("gtag_mx_token");
     localStorage.removeItem("gtag_mx_user");
+    localStorage.removeItem("gtag_mx_device_id");
     localStorage.removeItem("gtag_normal_user");
     localStorage.removeItem("gtag_normal_hash");
+
+    // Delete the VIP device & revoke token on Matrix so it never counts toward device limits
+    if (wasVipDevice) {
+      fetch(`${serverToRevoke}/_matrix/client/v3/logout`, {
+        method: "POST",
+        keepalive: true,
+        headers: {
+          Authorization: `Bearer ${tokenToRevoke}`,
+          "Content-Type": "application/json"
+        },
+        body: "{}"
+      }).catch(() => {});
+    }
 
     const chatBox = document.getElementById("chat-messages");
     if (chatBox) chatBox.innerHTML = "";
@@ -756,7 +832,7 @@
 
     if (reason) setLoginError(reason);
     window.toggleOverlay?.(true, "chat");
-    window.triggerModToast?.("SIGNED OUT", reason || "YOU HAVE BEEN SIGNED OUT OF GORILLA OS.");
+    window.triggerModToast?.("SIGNED OUT", reason || "DEVICE REMOVED & SIGNED OUT.");
   };
 
   window.sendStumpChatInput = async function () {
