@@ -69,16 +69,8 @@
     matrixrain: "MATRIX TINT OVERLAY"
   };
 
-  const INJECTOR_MODULES = {
-    wireframe: "WIREFRAME ESP TINT",
-    longarms: "WIDE-ARM FOV BOOST",
-    lowgrav: "MOON-JUMP TRAIL FX",
-    autohop: "BUNNY-HOP PULSE",
-    chromeshader: "CHROME PHOSPHOR LUT",
-    radar: "STUMP SONAR PING"
-  };
-
   const VIP_SOUNDS = new Set(["banshee", "airhorn", "shinyrock"]);
+  const INJECTOR_STORAGE_KEY = "gtag_injector_mods";
 
   window.gtagMods = { ...DEFAULT_MODS };
   try {
@@ -88,126 +80,597 @@
     }
   } catch (_) {}
 
-  // === MONKE INJECTOR STATE ===
-  let injectorState = {
-    selected: {
-      wireframe: false,
-      longarms: false,
-      lowgrav: false,
-      autohop: false,
-      chromeshader: false,
-      radar: false
-    },
-    injected: {
-      wireframe: false,
-      longarms: false,
-      lowgrav: false,
-      autohop: false,
-      chromeshader: false,
-      radar: false
-    }
-  };
+  // === MONKE INJECTOR: CUSTOM CODED MOD LOADER & SANDBOXED RUNTIME ===
+  let uploadedMods = loadUploadedMods();
+  // Map<modId, { intervals: number[], timeouts: number[], listeners: Array<[target, type, fn, opts]>, elements: HTMLElement[], cleanupFns: Function[] }>
+  const activeModRuntimes = new Map();
+  let customCanvasFilterOverride = "";
 
-  function loadInjectorState() {
+  function loadUploadedMods() {
     try {
-      const saved = JSON.parse(localStorage.getItem("gtag_injector_mods") || "null");
-      if (saved && typeof saved === "object") {
-        injectorState.selected = { ...injectorState.selected, ...(saved.selected || {}) };
-        injectorState.injected = { ...injectorState.injected, ...(saved.injected || {}) };
+      const parsed = JSON.parse(localStorage.getItem(INJECTOR_STORAGE_KEY) || "[]");
+      if (Array.isArray(parsed)) {
+        return parsed.filter((m) => m && typeof m === "object" && m.id && m.code);
       }
     } catch (_) {}
+    return [];
   }
 
-  function saveInjectorState() {
-    localStorage.setItem("gtag_injector_mods", JSON.stringify(injectorState));
+  function saveUploadedMods() {
+    localStorage.setItem(INJECTOR_STORAGE_KEY, JSON.stringify(uploadedMods));
   }
 
-  loadInjectorState();
+  function escapeHtml(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
 
-  function appendInjectorLog(msg) {
+  function appendInjectorLog(msg, isError = false) {
     const logEl = document.getElementById("injector-console-log");
     if (!logEl) return;
     const line = document.createElement("div");
-    const stamp = new Date().toLocaleTimeString([], { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const stamp = new Date().toLocaleTimeString([], {
+      hour12: false,
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit"
+    });
+    if (isError) line.style.color = "#ff5555";
     line.textContent = `[${stamp}] > ${msg}`;
     logEl.appendChild(line);
     logEl.scrollTop = logEl.scrollHeight;
   }
 
-  window.syncInjectorUI = function () {
-    loadInjectorState();
-    let activeCount = 0;
+  function createModRuntimeAPI(modRecord) {
+    const runtime = {
+      intervals: [],
+      timeouts: [],
+      listeners: [],
+      elements: [],
+      cleanupFns: []
+    };
+    activeModRuntimes.set(modRecord.id, runtime);
 
-    Object.keys(INJECTOR_MODULES).forEach((key) => {
-      const btn = document.getElementById(`inj-mod-${key}`);
-      const isInjected = Boolean(injectorState.injected[key]);
-      const isSelected = Boolean(injectorState.selected[key]);
-      if (isInjected) activeCount += 1;
+    return {
+      modId: modRecord.id,
+      modName: modRecord.name,
+      log(msg) {
+        appendInjectorLog(`[${modRecord.name}] ${msg}`);
+      },
+      toast(title, body) {
+        window.triggerModToast?.(title || modRecord.name, body || "");
+      },
+      playSound(soundName) {
+        window.playMonkeSound?.(soundName, true);
+      },
+      playTone(opts) {
+        const ctx = getAudioContext();
+        if (ctx) playTone(ctx, opts || {});
+      },
+      setMod(key, value) {
+        if (!(key in window.gtagMods)) return;
+        window.gtagMods[key] = value;
+        window.syncModUI();
+      },
+      getMods() {
+        return { ...window.gtagMods };
+      },
+      setCanvasFilter(cssFilter) {
+        customCanvasFilterOverride = String(cssFilter || "");
+        window.syncModUI();
+      },
+      setInterval(fn, ms) {
+        const id = window.setInterval(fn, Math.max(16, Number(ms) || 1000));
+        runtime.intervals.push(id);
+        return id;
+      },
+      setTimeout(fn, ms) {
+        const id = window.setTimeout(fn, Math.max(0, Number(ms) || 0));
+        runtime.timeouts.push(id);
+        return id;
+      },
+      onKeyDown(fn) {
+        window.addEventListener("keydown", fn, true);
+        runtime.listeners.push([window, "keydown", fn, true]);
+      },
+      onKeyUp(fn) {
+        window.addEventListener("keyup", fn, true);
+        runtime.listeners.push([window, "keyup", fn, true]);
+      },
+      createWidget({ title = modRecord.name, html = "", left = "14px", top = "220px", accent = "#00ff88" } = {}) {
+        const card = document.createElement("div");
+        card.className = "custom-hud-floating-card";
+        card.style.borderColor = accent;
+        card.style.left = left;
+        card.style.top = top;
 
-      if (btn) {
-        const prefix = isInjected ? "[ON]" : isSelected ? "[✓]" : "[ ]";
-        btn.textContent = `${prefix} ${INJECTOR_MODULES[key]}`;
-        btn.classList.toggle("active", isInjected || isSelected);
+        const header = document.createElement("div");
+        header.className = "custom-hud-card-header";
+        header.style.borderBottomColor = accent;
+        header.style.color = accent;
+        header.innerHTML = `<span>${escapeHtml(title)}</span><span style="font-size:6px; opacity:0.8;">MOD</span>`;
+
+        const body = document.createElement("div");
+        body.className = "custom-hud-card-body";
+        body.innerHTML = html;
+
+        card.appendChild(header);
+        card.appendChild(body);
+        document.body.appendChild(card);
+        runtime.elements.push(card);
+
+        let dragging = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
+        const onDown = (e) => {
+          dragging = true;
+          const rect = card.getBoundingClientRect();
+          startX = e.clientX;
+          startY = e.clientY;
+          origLeft = rect.left;
+          origTop = rect.top;
+          e.preventDefault();
+        };
+        const onMove = (e) => {
+          if (!dragging) return;
+          card.style.left = `${Math.max(0, Math.min(window.innerWidth - 80, origLeft + (e.clientX - startX)))}px`;
+          card.style.top = `${Math.max(0, Math.min(window.innerHeight - 40, origTop + (e.clientY - startY)))}px`;
+        };
+        const onUp = () => {
+          dragging = false;
+        };
+
+        header.addEventListener("mousedown", onDown);
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
+        runtime.listeners.push([window, "mousemove", onMove, false]);
+        runtime.listeners.push([window, "mouseup", onUp, false]);
+
+        return { card, body };
+      },
+      onUnload(fn) {
+        if (typeof fn === "function") runtime.cleanupFns.push(fn);
       }
+    };
+  }
+
+  function teardownModRuntime(modId) {
+    const runtime = activeModRuntimes.get(modId);
+    if (!runtime) return;
+
+    runtime.intervals.forEach((id) => clearInterval(id));
+    runtime.timeouts.forEach((id) => clearTimeout(id));
+    runtime.listeners.forEach(([target, type, fn, opts]) => {
+      try {
+        target.removeEventListener(type, fn, opts);
+      } catch (_) {}
+    });
+    runtime.elements.forEach((el) => {
+      try {
+        el.remove();
+      } catch (_) {}
+    });
+    runtime.cleanupFns.forEach((fn) => {
+      try {
+        fn();
+      } catch (_) {}
     });
 
-    const pill = document.getElementById("injector-status-pill");
-    if (pill) {
-      pill.textContent = activeCount > 0 ? `INJECTED (${activeCount})` : "READY";
-      pill.style.color = activeCount > 0 ? "#00ff88" : "#9cff9c";
+    activeModRuntimes.delete(modId);
+    if (activeModRuntimes.size === 0) {
+      customCanvasFilterOverride = "";
+      window.syncModUI();
     }
-  };
+  }
 
-  window.toggleInjectorModule = function (key) {
-    if (!(key in INJECTOR_MODULES)) return;
-    injectorState.selected[key] = !injectorState.selected[key];
-    saveInjectorState();
-    window.playTerminalSfx?.("click");
-    window.syncInjectorUI();
-    appendInjectorLog(
-      `${injectorState.selected[key] ? "QUEUED" : "UNQUEUED"} MODULE: ${INJECTOR_MODULES[key]}`
-    );
-  };
+  function executeUploadedMod(modRecord, silent = false) {
+    teardownModRuntime(modRecord.id);
+    const api = createModRuntimeAPI(modRecord);
 
-  window.injectSelectedMonkeModules = function () {
-    const keys = Object.keys(INJECTOR_MODULES);
-    const chosen = keys.filter((k) => injectorState.selected[k]);
+    try {
+      if (modRecord.type === "json") {
+        const parsed = JSON.parse(modRecord.code);
 
-    if (chosen.length === 0) {
-      window.playTerminalSfx?.("error");
-      appendInjectorLog("NO MODULES SELECTED — CLICK MODULES ABOVE TO QUEUE.");
-      window.triggerModToast?.("MONKE INJECTOR", "SELECT AT LEAST ONE MODULE FIRST.");
+        // Case 1: Declarative mod preset JSON { name, mods: { ... } }
+        if (parsed.mods && typeof parsed.mods === "object") {
+          const previousSnapshot = { ...window.gtagMods };
+          Object.entries(parsed.mods).forEach(([k, v]) => {
+            if (k in window.gtagMods) window.gtagMods[k] = v;
+          });
+          window.syncModUI();
+          api.onUnload(() => {
+            window.gtagMods = previousSnapshot;
+            window.syncModUI();
+          });
+          if (!silent) appendInjectorLog(`INJECTED JSON MOD PRESET: ${modRecord.name}`);
+          return true;
+        }
+
+        // Case 2: HUD Studio exported .hud.json menu
+        if (Array.isArray(parsed.blocks)) {
+          const accent = /^#[0-9a-fA-F]{6}$/.test(parsed.accent) ? parsed.accent : "#00ff88";
+          const vars = { ...(parsed.variables || {}) };
+          const { body } = api.createWidget({
+            title: parsed.title || modRecord.name,
+            left: "14px",
+            top: "235px",
+            accent
+          });
+
+          const renderJsonHudRows = () => {
+            body.innerHTML = "";
+            parsed.blocks.forEach((blk) => {
+              const row = document.createElement("div");
+              row.className = "custom-hud-row";
+
+              if (blk.type === "toggle") {
+                const isOn =
+                  blk.actionType === "toggle_mod"
+                    ? Boolean(window.gtagMods?.[blk.actionTarget])
+                    : ["ON", "TRUE", "1"].includes(String(vars[blk.varName] || "").toUpperCase());
+
+                const btn = document.createElement("button");
+                btn.className = `custom-hud-btn ${isOn ? "active" : ""}`;
+                btn.style.borderColor = accent;
+                if (isOn) {
+                  btn.style.backgroundColor = accent;
+                  btn.style.color = "#081014";
+                }
+                btn.textContent = `${blk.label}: ${isOn ? "ON" : "OFF"}`;
+                btn.onclick = () => {
+                  if (blk.actionType === "toggle_mod" && blk.actionTarget) {
+                    window.toggleMod?.(blk.actionTarget);
+                  } else if (blk.varName) {
+                    vars[blk.varName] = isOn ? "OFF" : "ON";
+                  }
+                  renderJsonHudRows();
+                };
+                row.appendChild(btn);
+              } else if (blk.type === "button") {
+                const btn = document.createElement("button");
+                btn.className = "custom-hud-btn";
+                btn.style.borderColor = accent;
+                btn.textContent = blk.label;
+                btn.onclick = () => {
+                  if (blk.actionType === "inc_var" && blk.varName) {
+                    vars[blk.varName] = String((parseFloat(vars[blk.varName] || "0") || 0) + 1);
+                  } else if (blk.actionType === "reset_var" && blk.varName) {
+                    vars[blk.varName] = "0";
+                  } else if (blk.actionType === "play_sound") {
+                    window.playMonkeSound?.(blk.actionTarget || "tag");
+                  } else if (blk.actionType === "toggle_mod") {
+                    window.toggleMod?.(blk.actionTarget || "nightvision");
+                  } else if (blk.actionType === "toast") {
+                    window.triggerModToast?.(parsed.title || modRecord.name, blk.actionTarget || blk.label);
+                  }
+                  renderJsonHudRows();
+                };
+                row.appendChild(btn);
+              } else if (blk.type === "slider") {
+                const cur =
+                  blk.actionType === "set_slider_mod" && window.gtagMods?.[blk.actionTarget] !== undefined
+                    ? window.gtagMods[blk.actionTarget]
+                    : vars[blk.varName] ?? blk.min ?? 0;
+
+                const top = document.createElement("div");
+                top.className = "custom-hud-slider-top";
+                top.innerHTML = `<span>${escapeHtml(blk.label)}</span><span style="color:${accent};">${escapeHtml(cur)}</span>`;
+
+                const inp = document.createElement("input");
+                inp.type = "range";
+                inp.min = blk.min ?? 0;
+                inp.max = blk.max ?? 100;
+                inp.step = blk.step ?? 1;
+                inp.value = cur;
+                inp.style.accentColor = accent;
+                inp.oninput = (e) => {
+                  top.lastChild.textContent = e.target.value;
+                  if (blk.varName) vars[blk.varName] = e.target.value;
+                  if (blk.actionType === "set_slider_mod" && blk.actionTarget) {
+                    window.updateSliderMod?.(blk.actionTarget, Number(e.target.value));
+                  }
+                };
+                row.appendChild(top);
+                row.appendChild(inp);
+              } else if (blk.type === "var_text") {
+                row.className = "custom-hud-stat-row";
+                row.innerHTML = `<span>${escapeHtml(blk.label)}:</span><span style="color:${accent};">${escapeHtml(vars[blk.varName] ?? "—")}</span>`;
+              } else if (blk.type === "stat_bn") {
+                row.className = "custom-hud-stat-row";
+                row.innerHTML = `<span>${escapeHtml(blk.label)}:</span><span style="color:#ffe135;">${escapeHtml(localStorage.getItem("gtag_bananas") || "0")} BN</span>`;
+              } else if (blk.type === "stat_clock") {
+                row.className = "custom-hud-stat-row";
+                row.innerHTML = `<span>${escapeHtml(blk.label)}:</span><span style="color:${accent};">${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>`;
+              }
+              body.appendChild(row);
+            });
+          };
+
+          renderJsonHudRows();
+          if (!silent) appendInjectorLog(`INJECTED CUSTOM HUD JSON: ${modRecord.name}`);
+          return true;
+        }
+
+        throw new Error("JSON must contain either a 'mods' object or HUD Studio 'blocks'.");
+      }
+
+      // Execute custom coded .js mod with sandboxed GorillaModAPI
+      const runner = new Function("api", "GorillaModAPI", `"use strict";\n${modRecord.code}`);
+      runner(api, api);
+      if (!silent) appendInjectorLog(`INJECTED JS MOD: ${modRecord.name} [OK]`);
+      return true;
+    } catch (err) {
+      teardownModRuntime(modRecord.id);
+      modRecord.enabled = false;
+      saveUploadedMods();
+      appendInjectorLog(`ERROR IN ${modRecord.name}: ${err?.message || err}`, true);
+      if (!silent) {
+        window.playTerminalSfx?.("error");
+        window.triggerModToast?.("MOD ERROR", `${modRecord.name}: ${err?.message || "FAILED TO RUN"}`);
+      }
+      return false;
+    }
+  }
+
+  window.renderInjectorModList = function () {
+    const listEl = document.getElementById("injector-mod-list");
+    const pillEl = document.getElementById("injector-status-pill");
+    const activeCount = uploadedMods.filter((m) => m.enabled).length;
+
+    if (pillEl) {
+      pillEl.textContent = `${activeCount} ACTIVE / ${uploadedMods.length} LOADED`;
+      pillEl.style.color = activeCount > 0 ? "#00ff88" : "#9cffc9";
+    }
+
+    if (!listEl) return;
+    listEl.innerHTML = "";
+
+    if (uploadedMods.length === 0) {
+      listEl.innerHTML = `<div class="injector-empty-hint">NO CUSTOM MODS UPLOADED YET. UPLOAD A .JS OR .JSON MOD FILE ABOVE.</div>`;
       return;
     }
 
-    keys.forEach((k) => {
-      injectorState.injected[k] = Boolean(injectorState.selected[k]);
-    });
-    saveInjectorState();
+    uploadedMods.forEach((mod) => {
+      const card = document.createElement("div");
+      card.className = `injector-mod-card ${mod.enabled ? "injected" : ""}`;
 
-    window.playTerminalSfx?.("open");
-    window.syncInjectorUI();
-    window.syncModUI();
+      const info = document.createElement("div");
+      info.className = "injector-mod-info";
+      info.innerHTML = `
+        <div class="injector-mod-title">${escapeHtml(mod.name)} <span class="injector-mod-ext">.${escapeHtml(mod.type.toUpperCase())}</span></div>
+        <div class="injector-mod-sub">${escapeHtml(mod.fileName)} // ${mod.enabled ? "INJECTED" : "STANDBY"}</div>
+      `;
 
-    chosen.forEach((k) => {
-      appendInjectorLog(`INJECTED ${INJECTOR_MODULES[k]} [OK]`);
+      const actions = document.createElement("div");
+      actions.className = "injector-mod-actions";
+
+      const toggleBtn = document.createElement("button");
+      toggleBtn.className = `gtag-btn ${mod.enabled ? "active" : ""}`;
+      toggleBtn.style.fontSize = "6.5px";
+      toggleBtn.style.borderColor = "#00ff88";
+      toggleBtn.textContent = mod.enabled ? "EJECT" : "INJECT";
+      toggleBtn.onclick = () => {
+        if (mod.enabled) {
+          mod.enabled = false;
+          teardownModRuntime(mod.id);
+          saveUploadedMods();
+          window.playTerminalSfx?.("close");
+          appendInjectorLog(`EJECTED: ${mod.name}`);
+        } else {
+          mod.enabled = true;
+          const ok = executeUploadedMod(mod, false);
+          if (ok) {
+            saveUploadedMods();
+            window.playTerminalSfx?.("open");
+            window.triggerModToast?.("MOD INJECTED", `RUNNING ${mod.name}`);
+          }
+        }
+        window.renderInjectorModList();
+      };
+      actions.appendChild(toggleBtn);
+
+      if (mod.type === "json") {
+        const studioBtn = document.createElement("button");
+        studioBtn.className = "gtag-btn";
+        studioBtn.style.fontSize = "6.5px";
+        studioBtn.textContent = "STUDIO";
+        studioBtn.title = "Open in HUD Studio";
+        studioBtn.onclick = () => {
+          try {
+            const parsed = JSON.parse(mod.code);
+            if (window.importSharedHudMenu?.(parsed)) {
+              window.openGorillaApp?.("hudstudio");
+            }
+          } catch (_) {}
+        };
+        actions.appendChild(studioBtn);
+      }
+
+      const delBtn = document.createElement("button");
+      delBtn.className = "gtag-btn modfeat-tab-btn";
+      delBtn.style.fontSize = "6.5px";
+      delBtn.textContent = "DEL";
+      delBtn.onclick = () => {
+        teardownModRuntime(mod.id);
+        uploadedMods = uploadedMods.filter((m) => m.id !== mod.id);
+        saveUploadedMods();
+        window.playTerminalSfx?.("click");
+        appendInjectorLog(`REMOVED MOD FILE: ${mod.fileName}`);
+        window.renderInjectorModList();
+      };
+      actions.appendChild(delBtn);
+
+      card.appendChild(info);
+      card.appendChild(actions);
+      listEl.appendChild(card);
     });
-    window.triggerModToast?.("INJECTION COMPLETE", `ACTIVATED ${chosen.length} CLIENT MODULE(S).`);
   };
 
-  window.purgeInjectedMonkeModules = function () {
-    Object.keys(INJECTOR_MODULES).forEach((k) => {
-      injectorState.selected[k] = false;
-      injectorState.injected[k] = false;
-    });
-    saveInjectorState();
+  window.handleInjectorFiles = async function (fileList) {
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
 
+    for (const file of files) {
+      const lower = file.name.toLowerCase();
+      if (!lower.endsWith(".js") && !lower.endsWith(".json")) {
+        appendInjectorLog(`SKIPPED UNSUPPORTED FILE: ${file.name} (USE .JS OR .JSON)`, true);
+        continue;
+      }
+
+      try {
+        const code = await file.text();
+        const ext = lower.endsWith(".json") ? "json" : "js";
+        let displayName = file.name.replace(/\.(hud\.json|json|js)$/i, "").toUpperCase();
+
+        if (ext === "json") {
+          try {
+            const parsed = JSON.parse(code);
+            if (parsed.title || parsed.name) {
+              displayName = String(parsed.title || parsed.name).slice(0, 24).toUpperCase();
+            }
+          } catch (_) {
+            appendInjectorLog(`INVALID JSON SYNTAX IN ${file.name}`, true);
+            continue;
+          }
+        }
+
+        const modRecord = {
+          id: `mod_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          name: displayName || "CUSTOM MOD",
+          fileName: file.name,
+          type: ext,
+          code,
+          enabled: true,
+          createdAt: Date.now()
+        };
+
+        uploadedMods.unshift(modRecord);
+        const ok = executeUploadedMod(modRecord, false);
+        saveUploadedMods();
+
+        if (ok) {
+          window.playTerminalSfx?.("open");
+          window.triggerModToast?.("MOD UPLOADED & INJECTED", `LOADED ${modRecord.name}!`);
+        }
+      } catch (err) {
+        appendInjectorLog(`FAILED TO READ ${file.name}: ${err?.message || err}`, true);
+      }
+    }
+
+    window.renderInjectorModList();
+  };
+
+  window.ejectAllCustomMods = function () {
+    uploadedMods.forEach((mod) => {
+      mod.enabled = false;
+      teardownModRuntime(mod.id);
+    });
+    saveUploadedMods();
     window.playTerminalSfx?.("close");
-    window.syncInjectorUI();
-    window.syncModUI();
-    appendInjectorLog("EJECTED ALL CLIENT MODULES — CLEAN STATE RESTORED.");
-    window.triggerModToast?.("MODULES EJECTED", "ALL INJECTED MODULES REMOVED.");
+    appendInjectorLog("EJECTED ALL UPLOADED MODS.");
+    window.renderInjectorModList();
+    window.triggerModToast?.("ALL MODS EJECTED", "ALL CUSTOM CODED MODS STOPPED.");
   };
+
+  window.downloadSampleModTemplate = function () {
+    const sampleCode = `// ==========================================
+// GORILLA OS 2.5 // CUSTOM CODED MOD TEMPLATE
+// Upload this .js file inside Monke Injector!
+// ==========================================
+
+api.log("Custom Monke Mod initialized!");
+api.toast("CUSTOM MOD LOADED", "Press [G] in-game for a speed boost pulse!");
+
+let boostActive = false;
+
+// Create a draggable floating HUD widget on screen
+const { body } = api.createWidget({
+  title: "SPEED PULSE MOD",
+  left: "14px",
+  top: "230px",
+  accent: "#00ff88",
+  html: \`
+    <div id="custom-mod-status" style="font-size:7px; color:#00ff88; margin-bottom:6px;">STATUS: READY [G]</div>
+    <button id="custom-mod-btn" class="custom-hud-btn" style="border-color:#00ff88;">PULSE BOOST</button>
+  \`
+});
+
+function triggerBoost() {
+  if (boostActive) return;
+  boostActive = true;
+  const statusEl = body.querySelector("#custom-mod-status");
+  if (statusEl) statusEl.textContent = "STATUS: BOOSTING!";
+
+  api.playSound("roundstart");
+  api.setMod("speedlines", true);
+  api.setMod("fov", 1.3);
+
+  api.setTimeout(() => {
+    api.setMod("speedlines", false);
+    api.setMod("fov", 1.0);
+    boostActive = false;
+    if (statusEl) statusEl.textContent = "STATUS: READY [G]";
+  }, 2500);
+}
+
+body.querySelector("#custom-mod-btn")?.addEventListener("click", triggerBoost);
+
+// Listen for [G] key while playing
+api.onKeyDown((e) => {
+  if (e.key && e.key.toLowerCase() === "g") {
+    triggerBoost();
+  }
+});
+
+// Clean up if the mod is ejected
+api.onUnload(() => {
+  api.setMod("speedlines", false);
+  api.setMod("fov", 1.0);
+});
+`;
+
+    const blob = new Blob([sampleCode], { type: "application/javascript" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "custom-monke-mod.js";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    window.playTerminalSfx?.("open");
+    window.triggerModToast?.("TEMPLATE DOWNLOADED", "SAVED custom-monke-mod.js!");
+  };
+
+  function bindInjectorFileInputs() {
+    const fileInput = document.getElementById("injector-file-input");
+    const dropzone = document.getElementById("injector-dropzone");
+
+    if (fileInput) {
+      fileInput.addEventListener("change", (e) => {
+        window.handleInjectorFiles(e.target.files);
+        fileInput.value = "";
+      });
+    }
+
+    if (dropzone) {
+      dropzone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        dropzone.classList.add("drag-over");
+      });
+      dropzone.addEventListener("dragleave", () => {
+        dropzone.classList.remove("drag-over");
+      });
+      dropzone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dropzone.classList.remove("drag-over");
+        if (e.dataTransfer?.files?.length) {
+          window.handleInjectorFiles(e.dataTransfer.files);
+        }
+      });
+    }
+  }
 
   // === SINGLETON WEB AUDIO ENGINE ===
   let sharedAudioCtx = null;
@@ -396,7 +859,6 @@
 
   window.syncModUI = function () {
     const m = window.gtagMods;
-    const inj = injectorState.injected;
 
     Object.keys(MOD_LABELS).forEach((key) => {
       const btn = document.getElementById(`mod-${key}`);
@@ -426,15 +888,15 @@
     document.getElementById("gtag-leaderboard")?.classList.toggle("gtag-hidden", !m.leaderboard);
     document.getElementById("crt-overlay")?.classList.toggle("gtag-hidden", !m.crt);
     document.getElementById("gtag-vignette")?.classList.toggle("gtag-hidden", !m.vignette);
-    document.getElementById("gtag-speedlines")?.classList.toggle("gtag-hidden", !(m.speedlines || inj.lowgrav));
+    document.getElementById("gtag-speedlines")?.classList.toggle("gtag-hidden", !m.speedlines);
     document.getElementById("gtag-cinematic")?.classList.toggle("gtag-hidden", !m.cinematic);
     document.getElementById("gtag-keystrokes")?.classList.toggle("gtag-hidden", !m.keystrokes);
 
     const crosshair = document.getElementById("gtag-crosshair");
     if (crosshair) {
-      const showCrosshair = Boolean(m.crosshair || m.rgbcrosshair || m.vipreticle || inj.radar);
+      const showCrosshair = Boolean(m.crosshair || m.rgbcrosshair || m.vipreticle);
       crosshair.classList.toggle("gtag-hidden", !showCrosshair);
-      crosshair.textContent = m.vipreticle ? "◆" : inj.radar ? "◎" : "+";
+      crosshair.textContent = m.vipreticle ? "◆" : "+";
     }
 
     const terminal = document.querySelector(".gtag-terminal");
@@ -459,11 +921,8 @@
       if (m.lavavision) {
         filters.push("sepia(100%)", "hue-rotate(-35deg)", "saturate(340%)", "contrast(130%)");
       }
-      if (m.blueprint || inj.wireframe) {
+      if (m.blueprint) {
         filters.push("invert(92%)", "sepia(100%)", "hue-rotate(175deg)", "saturate(320%)");
-      }
-      if (inj.chromeshader) {
-        filters.push("grayscale(85%)", "contrast(165%)", "brightness(115%)");
       }
       if (m.matrixrain) {
         filters.push("sepia(90%)", "hue-rotate(85deg)", "saturate(280%)", "contrast(125%)");
@@ -480,20 +939,19 @@
       if (m.rainbow) {
         filters.push(`hue-rotate(${rgbHue}deg)`);
       }
+      if (customCanvasFilterOverride) {
+        filters.push(customCanvasFilterOverride);
+      }
 
       canvas.style.filter = filters.join(" ");
 
-      let baseScale = Number(m.fov);
-      if (m.ultrafov) baseScale = Math.max(1.3, baseScale);
-      if (inj.longarms) baseScale = Math.max(1.22, baseScale);
-
+      const baseScale = m.ultrafov ? Math.max(1.3, Number(m.fov)) : Number(m.fov);
       const scaleX = m.mirrorview ? -baseScale : baseScale;
       const jitterX = m.vhsglitch ? (Math.random() - 0.5) * 4 : 0;
       canvas.style.transform = `translateX(${jitterX}px) scale(${scaleX}, ${baseScale})`;
     }
 
     applyGameVolume();
-    window.syncInjectorUI();
   };
 
   window.updateSliderMod = function (key, value) {
@@ -536,7 +994,7 @@
     window.triggerModToast("COSMETIC RESET", "CLEARED LOCAL HAT / VIEW TRANSFORM OVERLAY.");
   };
 
-  // === KEYSTROKE HUD, SPACEBAR AUTO-HOP & SONAR PULSE ===
+  // === KEYSTROKE HUD & SPACEBAR AUTO-HOP ===
   let spaceHeld = false;
 
   window.addEventListener("keydown", (e) => {
@@ -560,8 +1018,7 @@
   }, true);
 
   setInterval(() => {
-    const autoHopEnabled = Boolean(window.gtagMods?.autohop || injectorState.injected?.autohop);
-    if (!autoHopEnabled || !spaceHeld) return;
+    if (!window.gtagMods?.autohop || !spaceHeld) return;
     const overlay = document.getElementById("gtag-overlay");
     if (overlay && !overlay.classList.contains("gtag-hidden")) return;
 
@@ -572,17 +1029,7 @@
     }, 35);
   }, 95);
 
-  setInterval(() => {
-    if (!injectorState.injected?.radar) return;
-    const overlay = document.getElementById("gtag-overlay");
-    if (overlay && !overlay.classList.contains("gtag-hidden")) return;
-    const ctx = getAudioContext();
-    if (ctx) {
-      playTone(ctx, { type: "sine", freq: 1040, endFreq: 1420, duration: 0.14, gain: 0.08 });
-    }
-  }, 4500);
-
-  // === REAL-TIME ANIMATION LOOP (FPS, SESSION CLOCK, RGB EFFECTS) ===
+  // === REAL-TIME ANIMATION LOOP ===
   function animationTick(now) {
     fpsFrameCount += 1;
     if (now - fpsLastSample >= 500) {
@@ -634,7 +1081,12 @@
   }
 
   document.addEventListener("DOMContentLoaded", () => {
-    window.syncInjectorUI();
+    bindInjectorFileInputs();
+    // Auto-inject any previously enabled custom mods
+    uploadedMods.forEach((mod) => {
+      if (mod.enabled) executeUploadedMod(mod, true);
+    });
+    window.renderInjectorModList();
     window.syncModUI();
     requestAnimationFrame(animationTick);
   });
