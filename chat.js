@@ -71,7 +71,6 @@
   };
 
   window.getMyGorillaName = function () {
-    // Check if Premium Displayname is unlocked and set
     try {
       const owned = JSON.parse(localStorage.getItem("gtag_owned_items") || "[]");
       const customDisplay = (localStorage.getItem("gtag_premium_displayname") || "").trim();
@@ -104,7 +103,6 @@
         .map((b) => b.toString(16).padStart(2, "0"))
         .join("");
     }
-    // Fallback deterministic hash if SubtleCrypto is unavailable
     let h = 2166136261;
     for (let i = 0; i < raw.length; i++) {
       h ^= raw.charCodeAt(i);
@@ -242,6 +240,60 @@
     line.appendChild(userSpan);
     line.appendChild(msgSpan);
     box.appendChild(line);
+    box.scrollTop = box.scrollHeight;
+
+    if (window.gtagMods?.chatnotify && typeof playTerminalSfx === "function") {
+      playTerminalSfx("click");
+    }
+  }
+
+  function appendSharedHudCard(sender, hudTitle, encodedPayload, isVip = false, nameColor = "") {
+    const box = document.getElementById("chat-messages");
+    if (!box) return;
+
+    const card = document.createElement("div");
+    card.className = "chat-hud-share-card";
+
+    const header = document.createElement("div");
+    header.className = "chat-hud-share-header";
+
+    const senderSpan = document.createElement("span");
+    senderSpan.className = "chat-user";
+    if (nameColor && /^#[0-9a-fA-F]{6}$/.test(nameColor)) {
+      senderSpan.style.color = nameColor;
+    }
+    senderSpan.textContent = isVip ? `[★] ${sender}` : sender;
+
+    const tagSpan = document.createElement("span");
+    tagSpan.className = "chat-hud-share-badge";
+    tagSpan.textContent = "HUD STUDIO LAYOUT";
+
+    header.appendChild(senderSpan);
+    header.appendChild(tagSpan);
+
+    const bodyRow = document.createElement("div");
+    bodyRow.className = "chat-hud-share-body";
+
+    const titleEl = document.createElement("span");
+    titleEl.className = "chat-hud-share-title";
+    titleEl.textContent = hudTitle;
+
+    const installBtn = document.createElement("button");
+    installBtn.className = "gtag-btn chat-hud-install-btn";
+    installBtn.textContent = "INSTALL HUD";
+    installBtn.onclick = () => {
+      window.playTerminalSfx?.("open");
+      if (window.importSharedHudMenu?.(encodedPayload)) {
+        window.openGorillaApp?.("hudstudio");
+      }
+    };
+
+    bodyRow.appendChild(titleEl);
+    bodyRow.appendChild(installBtn);
+
+    card.appendChild(header);
+    card.appendChild(bodyRow);
+    box.appendChild(card);
     box.scrollTop = box.scrollHeight;
 
     if (window.gtagMods?.chatnotify && typeof playTerminalSfx === "function") {
@@ -423,7 +475,6 @@
     let isVip = senderId !== tokenConfig.guestRelayUser;
     let nameColor = "";
 
-    // Parse Normal Account / Premium Displayname packet: [STUMP|DisplayName|#Color] Message
     const stumpMatch = rawBody.match(/^\[STUMP\|([^|\]]+)(?:\|([^|\]]*))?\]\s*(.*)$/);
     const legacyGuestMatch = rawBody.match(/^\[GUEST\|([^\]]+)\]\s*(.*)$/);
 
@@ -444,6 +495,14 @@
       lastSeen: Date.now()
     });
     refreshLeaderboardAndTargets();
+
+    // Check if message is a shared HUD Studio layout packet
+    const hudShareMatch = displayText.match(/^\[HUD_SHARE\|([^|\]]+)\|([A-Za-z0-9+/=]+)\]$/);
+    if (hudShareMatch) {
+      appendSharedHudCard(displaySender, hudShareMatch[1], hudShareMatch[2], isVip, nameColor);
+      return;
+    }
+
     appendChatLine(displaySender, displayText, isVip, nameColor);
   }
 
@@ -775,7 +834,6 @@
       localStorage.removeItem("gtag_normal_user");
       localStorage.removeItem("gtag_normal_hash");
 
-      // Automatically clean up any leftover Gorilla OS devices on this account
       pruneOldGorillaDevices(serverUrl, activeToken, cleanUser, passInput, data.device_id);
 
       setLoginError("");
@@ -809,7 +867,6 @@
     localStorage.removeItem("gtag_normal_user");
     localStorage.removeItem("gtag_normal_hash");
 
-    // Delete the VIP device & revoke token on Matrix so it never counts toward device limits
     if (wasVipDevice) {
       fetch(`${serverToRevoke}/_matrix/client/v3/logout`, {
         method: "POST",
@@ -851,6 +908,26 @@
       : formattedMsg;
 
     await sendRoomText(currentRoomId, outbound);
+  };
+
+  window.sendSharedHudMenuPacket = async function (hudTitle, encodedPayload) {
+    const targetRoom = currentRoomId || generalRoomId;
+    if (!activeToken || !targetRoom || !encodedPayload) return false;
+
+    const safeTitle = String(hudTitle || "CUSTOM HUD")
+      .replace(/[\[\]|]/g, "")
+      .trim()
+      .slice(0, 22) || "CUSTOM HUD";
+
+    const packet = `[HUD_SHARE|${safeTitle}|${encodedPayload}]`;
+    const displayName = window.getMyGorillaName();
+    const nameColor = window.getPremiumNameColor?.() || "";
+
+    const outbound = isNormalAccount
+      ? `[STUMP|${displayName}|${nameColor}] ${packet}`
+      : packet;
+
+    return await sendRoomText(targetRoom, outbound);
   };
 
   window.sendVipBroadcastFlare = async function () {
@@ -965,7 +1042,6 @@
       }
     });
 
-    // Auto-resume stored Element VIP session OR stored Normal Stump Account
     const savedVipToken = localStorage.getItem("gtag_mx_token");
     const savedVipUser = localStorage.getItem("gtag_mx_user");
     const savedVipServer = localStorage.getItem("gtag_mx_server") || DEFAULT_SERVER;
