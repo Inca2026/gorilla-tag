@@ -6,7 +6,7 @@
   <title>Gorilla Tag Web // Gorilla OS 2.5</title>
   <link rel="preconnect" href="https://googleapis.com" />
   <link href="https://googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=25" />
+  <link rel="stylesheet" href="style.css?v=26" />
   <script>
     window.addEventListener('error', function(e) {
       console.error('SCRIPT ERROR:', e.message, e.filename, e.lineno);
@@ -34,6 +34,9 @@
   <div id="gtag-vignette" class="gtag-hidden"></div>
   <div id="gtag-speedlines" class="gtag-hidden"></div>
   <div id="gtag-cinematic" class="gtag-hidden"><div class="gtag-bar-top"></div><div class="gtag-bar-bottom"></div></div>
+
+  <!-- LIVE CUSTOM HUD MENUS CONTAINER (RENDERED FROM HUD STUDIO & INJECTOR) -->
+  <div id="gtag-custom-hud-layer"></div>
 
   <!-- HUD MODULES -->
   <div id="gtag-keystrokes" class="gtag-hidden" title="Drag to move">
@@ -158,21 +161,20 @@
             <span class="ios-app-label">BN SHOP</span>
           </button>
 
-          <!-- 6. HUD STUDIO -->
+          <!-- 6. HUD STUDIO (DRAG & DROP BLOCK/VARIABLE BUILDER) -->
           <button class="ios-app-tile" onclick="openGorillaApp('hudstudio')">
             <div class="ios-app-icon icon-hud">
               <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#4cc9f0" stroke-width="2.2" stroke-linecap="square">
-                <rect x="3" y="4" width="18" height="16" rx="2" />
-                <rect x="6" y="7" width="5" height="4" fill="rgba(76,201,240,0.25)" />
-                <line x1="14" y1="8" x2="18" y2="8" />
-                <line x1="14" y1="11" x2="18" y2="11" />
-                <line x1="6" y1="15" x2="18" y2="15" />
+                <rect x="3" y="4" width="7" height="6" fill="rgba(76,201,240,0.25)" />
+                <rect x="14" y="4" width="7" height="6" />
+                <rect x="3" y="14" width="7" height="6" />
+                <rect x="14" y="14" width="7" height="6" fill="rgba(76,201,240,0.25)" />
               </svg>
             </div>
             <span class="ios-app-label">HUD STUDIO</span>
           </button>
 
-          <!-- 7. MONKE INJECTOR -->
+          <!-- 7. MONKE INJECTOR (CUSTOM CODED MOD UPLOADER) -->
           <button class="ios-app-tile" onclick="openGorillaApp('injector')">
             <div class="ios-app-icon icon-injector">
               <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#00ff88" stroke-width="2.2" stroke-linecap="square">
@@ -256,8 +258,9 @@
           </button>
           <button class="ios-dock-btn" onclick="openGorillaApp('hudstudio')" title="HUD Studio">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#4cc9f0" stroke-width="2.2" stroke-linecap="square">
-              <rect x="3" y="4" width="18" height="16" rx="2" />
-              <rect x="6" y="7" width="5" height="4" />
+              <rect x="3" y="4" width="7" height="6" />
+              <rect x="14" y="4" width="7" height="6" />
+              <rect x="3" y="14" width="18" height="6" />
             </svg>
           </button>
           <button class="ios-dock-btn" onclick="openGorillaApp('injector')" title="Monke Injector">
@@ -452,77 +455,83 @@
         <div id="banana-shop-container"></div>
       </div>
 
-      <!-- APP 6: HUD STUDIO -->
+      <!-- APP 6: HUD STUDIO (DRAG-AND-DROP BLOCKS & VARIABLES BUILDER) -->
       <div id="tab-hudstudio" class="ios-app-view gtag-hidden">
-        <div style="display:flex; justify-content:space-between; align-items:center; font-size:8px; color:#4cc9f0; margin-bottom:8px;">
-          <span>HUD STUDIO // LIVE OVERLAY DESIGNER</span>
-          <div style="display:flex; gap:6px;">
-            <button class="gtag-btn" style="font-size:7px; border-color:#4cc9f0; color:#4cc9f0;" onclick="toggleHudEditMode(true)">DRAG MODULES</button>
-            <button class="gtag-btn" style="font-size:7px;" onclick="resetHudStudio()">RESET</button>
-          </div>
+        <div class="hudstudio-topbar">
+          <input id="hudstudio-menu-name" type="text" maxlength="22" value="MY CUSTOM HUD" placeholder="MENU TITLE" />
+          <input id="hudstudio-accent-color" type="color" value="#4cc9f0" title="Menu Accent Color" />
+          <button id="hudstudio-live-toggle" class="gtag-btn active" onclick="toggleHudStudioLiveMenu()">HUD: ON</button>
+          <button class="gtag-btn" onclick="downloadHudStudioMenu()">DOWNLOAD</button>
+          <button class="gtag-btn vip-tab-btn" onclick="shareHudStudioMenuToChat()">SHARE</button>
         </div>
 
-        <div class="gtag-panel-box" style="border-color:#265466;">
-          <div style="font-size:7.5px; color:#4cc9f0; margin-bottom:8px;">QUICK LAYOUT PRESETS</div>
-          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
-            <button class="gtag-btn" style="font-size:7px;" onclick="applyHudStudioPreset('default')">DEFAULT CRT</button>
-            <button class="gtag-btn" style="font-size:7px;" onclick="applyHudStudioPreset('streamer')">PRO STREAMER</button>
-            <button class="gtag-btn" style="font-size:7px;" onclick="applyHudStudioPreset('minimal')">MINIMAL CLEAN</button>
-            <button class="gtag-btn" style="font-size:7px;" onclick="applyHudStudioPreset('neon')">NEON CYBER</button>
+        <div class="hudstudio-workspace">
+          <!-- LEFT: DRAGGABLE BLOCK PALETTE -->
+          <div class="hudstudio-col">
+            <div class="hudstudio-col-head">BLOCKS (DRAG)</div>
+            <div class="hudstudio-palette">
+              <div class="hs-palette-block" draggable="true" data-block-type="toggle" onclick="addHudStudioBlock('toggle')">+ TOGGLE SWITCH</div>
+              <div class="hs-palette-block" draggable="true" data-block-type="button" onclick="addHudStudioBlock('button')">+ ACTION BUTTON</div>
+              <div class="hs-palette-block" draggable="true" data-block-type="slider" onclick="addHudStudioBlock('slider')">+ VALUE SLIDER</div>
+              <div class="hs-palette-block" draggable="true" data-block-type="var_text" onclick="addHudStudioBlock('var_text')">+ VAR READOUT</div>
+              <div class="hs-palette-block" draggable="true" data-block-type="stat_bn" onclick="addHudStudioBlock('stat_bn')">+ BANANA COUNTER</div>
+              <div class="hs-palette-block" draggable="true" data-block-type="stat_clock" onclick="addHudStudioBlock('stat_clock')">+ LIVE CLOCK</div>
+            </div>
+
+            <div class="hudstudio-col-head" style="margin-top:8px;">VARIABLES</div>
+            <div class="hs-var-creator">
+              <input id="hs-new-var-name" type="text" maxlength="12" placeholder="varName" />
+              <input id="hs-new-var-val" type="text" maxlength="16" placeholder="0" />
+              <button class="gtag-btn" style="padding:4px 6px; font-size:7px;" onclick="createHudStudioVariable()">+</button>
+            </div>
+            <div id="hudstudio-var-list" class="hs-var-list"></div>
           </div>
 
-          <div class="gtag-slider-box" style="margin-bottom:8px;">
-            <div class="gtag-slider-row">
-              <div class="gtag-slider-label-wrap"><span>HUD OPACITY</span><span id="val-hud-opacity">90%</span></div>
-              <input id="slider-hud-opacity" type="range" min="25" max="100" step="5" value="90" oninput="updateHudStudioSetting('opacity', this.value)" />
+          <!-- CENTER: DROP CANVAS -->
+          <div class="hudstudio-col">
+            <div class="hudstudio-col-head">
+              <span>MENU CANVAS</span>
+              <button class="gtag-btn modfeat-tab-btn" style="padding:2px 5px; font-size:6.5px;" onclick="clearHudStudioCanvas()">CLEAR</button>
             </div>
-            <div class="gtag-slider-row">
-              <div class="gtag-slider-label-wrap"><span>HUD SCALE</span><span id="val-hud-scale">100%</span></div>
-              <input id="slider-hud-scale" type="range" min="75" max="130" step="5" value="100" oninput="updateHudStudioSetting('scale', this.value)" />
-            </div>
-            <div class="gtag-slider-row">
-              <div class="gtag-slider-label-wrap"><span>CORNER RADIUS</span><span id="val-hud-radius">10px</span></div>
-              <input id="slider-hud-radius" type="range" min="0" max="22" step="2" value="10" oninput="updateHudStudioSetting('radius', this.value)" />
-            </div>
-            <div class="gtag-slider-row">
-              <div class="gtag-slider-label-wrap"><span>ACCENT COLOR</span><span id="val-hud-accent">#33FF33</span></div>
-              <input id="picker-hud-accent" type="color" value="#33ff33" style="width:100%; height:22px; background:transparent; border:none; cursor:pointer;" oninput="updateHudStudioSetting('accent', this.value)" />
-            </div>
+            <div id="hudstudio-drop-canvas" class="hudstudio-canvas"></div>
           </div>
 
-          <div class="gtag-mod-grid" style="max-height:110px;">
-            <button id="hud-toggle-stats" class="gtag-btn" onclick="toggleHudModuleVisibility('stats')">MONKE STATS HUD: ON</button>
-            <button id="hud-toggle-lb" class="gtag-btn" onclick="toggleHudModuleVisibility('leaderboard')">ONLINE LIST HUD: ON</button>
-            <button id="hud-toggle-keys" class="gtag-btn" onclick="toggleHudModuleVisibility('keystrokes')">WASD KEYS HUD: OFF</button>
-            <button id="hud-toggle-hint" class="gtag-btn" onclick="toggleHudModuleVisibility('hint')">SHORTCUT BAR: ON</button>
+          <!-- RIGHT: SELECTED BLOCK INSPECTOR -->
+          <div class="hudstudio-col">
+            <div class="hudstudio-col-head">BLOCK PROPS</div>
+            <div id="hudstudio-prop-inspector" class="hs-inspector">
+              <div style="font-size:6.5px; color:#88a8b8; line-height:1.5;">
+                DRAG OR CLICK A BLOCK ON THE LEFT, THEN CLICK IT IN THE CANVAS TO EDIT ITS VARIABLE &amp; ACTION.
+              </div>
+            </div>
           </div>
         </div>
       </div>
 
-      <!-- APP 7: MONKE INJECTOR (CLIENT-SIDE VISUAL & COSMETIC MODULE INJECTOR) -->
+      <!-- APP 7: MONKE INJECTOR (UPLOAD CUSTOM CODED MODS) -->
       <div id="tab-injector" class="ios-app-view gtag-hidden">
         <div style="display:flex; justify-content:space-between; align-items:center; font-size:8px; color:#00ff88; margin-bottom:8px;">
-          <span>MONKE INJECTOR v2.5 // CLIENT MODULES</span>
-          <span id="injector-status-pill" style="font-size:7px; color:#00ff88;">READY</span>
+          <span>MONKE INJECTOR // CUSTOM MOD UPLOADER</span>
+          <span id="injector-status-pill" style="font-size:7px; color:#00ff88;">0 LOADED</span>
         </div>
 
-        <div class="gtag-mod-grid" style="max-height:145px; margin-bottom:8px;">
-          <button id="inj-mod-wireframe" class="gtag-btn" onclick="toggleInjectorModule('wireframe')">[ ] WIREFRAME ESP TINT</button>
-          <button id="inj-mod-longarms" class="gtag-btn" onclick="toggleInjectorModule('longarms')">[ ] WIDE-ARM FOV BOOST</button>
-          <button id="inj-mod-lowgrav" class="gtag-btn" onclick="toggleInjectorModule('lowgrav')">[ ] MOON-JUMP TRAIL FX</button>
-          <button id="inj-mod-autohop" class="gtag-btn" onclick="toggleInjectorModule('autohop')">[ ] BUNNY-HOP PULSE</button>
-          <button id="inj-mod-chromeshader" class="gtag-btn" onclick="toggleInjectorModule('chromeshader')">[ ] CHROME PHOSPHOR LUT</button>
-          <button id="inj-mod-radar" class="gtag-btn" onclick="toggleInjectorModule('radar')">[ ] STUMP SONAR PING</button>
+        <input id="injector-file-input" type="file" accept=".js,.json" multiple class="gtag-hidden" />
+
+        <div id="injector-dropzone" class="injector-dropzone" onclick="document.getElementById('injector-file-input').click()">
+          <div style="font-size:8px; color:#00ff88; margin-bottom:5px;">[ + UPLOAD CUSTOM CODED MOD (.JS OR .JSON) ]</div>
+          <div style="font-size:6.5px; color:#9cffc9;">CLICK TO BROWSE OR DRAG &amp; DROP YOUR MOD FILES HERE</div>
         </div>
 
-        <div style="display:flex; gap:8px; margin-bottom:8px;">
-          <button class="gtag-btn" style="flex:1; border-color:#00ff88; color:#00ff88;" onclick="injectSelectedMonkeModules()">INJECT SELECTED MODULES</button>
-          <button class="gtag-btn modfeat-tab-btn" onclick="purgeInjectedMonkeModules()">EJECT ALL</button>
+        <div style="display:flex; gap:6px; margin-bottom:8px;">
+          <button class="gtag-btn" style="flex:1; border-color:#00ff88; color:#00ff88; font-size:7px;" onclick="document.getElementById('injector-file-input').click()">BROWSE MOD FILE</button>
+          <button class="gtag-btn" style="font-size:7px;" onclick="downloadSampleModTemplate()">DOWNLOAD .JS TEMPLATE</button>
+          <button class="gtag-btn modfeat-tab-btn" style="font-size:7px;" onclick="ejectAllCustomMods()">EJECT ALL</button>
         </div>
+
+        <div id="injector-mod-list" class="injector-mod-list"></div>
 
         <div id="injector-console-log" class="injector-console">
-          <div>&gt; MONKE INJECTOR v2.5 INITIALIZED (CLIENT-SIDE SANDBOX)</div>
-          <div>&gt; SELECT MODULES ABOVE AND CLICK [INJECT SELECTED MODULES]</div>
+          <div>&gt; MONKE INJECTOR READY — UPLOAD A .JS OR .JSON MOD TO INJECT</div>
         </div>
       </div>
 
@@ -598,11 +607,11 @@
         <div class="gtag-panel-box">
           <div class="gtag-about-line"><span class="gtag-about-highlight">OS VERSION:</span> GORILLA OS 2.5 (CRT iOS EDITION)</div>
           <div class="gtag-about-line"><span class="gtag-about-highlight">ACCOUNT STATUS:</span> <span id="about-account-status">SIGNED OUT</span></div>
-          <div class="gtag-about-line"><span class="gtag-about-highlight">SERVER SYNC:</span> #STUMP-NETWORK-DATA ROOM STATE + INDEXEDDB CACHE</div>
+          <div class="gtag-about-line"><span class="gtag-about-highlight">SERVER SYNC:</span> #STUMP-NETWORK-DATA ROOM STATE + DEVICE CLEANUP</div>
           <div style="font-size:8px; color:#ffaa00; margin-top:8px;">CHANGELOG</div>
           <div class="gtag-changelog-box">
-            <div class="gtag-log-entry"><span class="gtag-log-ver">[v2.5]</span> REPLACED GUESTS WITH PASSWORD-PROTECTED STUMP ACCOUNTS SAVED TO SERVER DATA ROOM, ADDED HUD STUDIO, PREMIUM DISPLAYNAMES, AND MONKE INJECTOR.</div>
-            <div class="gtag-log-entry"><span class="gtag-log-ver">[v2.0]</span> ADDED 4x3 iOS SPRINGBOARD GRID WITH CUSTOM VECTOR APP ICONS, EXTERNAL TOKENS.JSON LOADER, AND STREAMLINED MOD FEATURES.</div>
+            <div class="gtag-log-entry"><span class="gtag-log-ver">[v2.5]</span> ADDED DRAG-AND-DROP BLOCK &amp; VARIABLE HUD STUDIO (WITH DOWNLOAD &amp; CHAT SHARE), CUSTOM-CODED MOD UPLOADER IN MONKE INJECTOR, AND AUTOMATIC MATRIX DEVICE LOGOUT CLEANUP.</div>
+            <div class="gtag-log-entry"><span class="gtag-log-ver">[v2.0]</span> ADDED 4x3 iOS SPRINGBOARD GRID WITH CUSTOM VECTOR APP ICONS AND EXTERNAL TOKENS.JSON LOADER.</div>
           </div>
         </div>
       </div>
@@ -623,8 +632,8 @@
         mods: "VISUAL MODS",
         vip: "[★] VIP VAULT",
         shop: "BN SHOP & DISPLAYNAMES",
-        hudstudio: "HUD STUDIO",
-        injector: "MONKE INJECTOR",
+        hudstudio: "HUD STUDIO // BLOCKS & VARS",
+        injector: "MONKE INJECTOR // UPLOADER",
         modfeatures: "MOD FEATURES",
         settings: "SETTINGS",
         about: "ABOUT GORILLA OS"
@@ -676,9 +685,9 @@
         } else if (target === "shop") {
           window.renderBananaShopApp?.();
         } else if (target === "hudstudio") {
-          window.syncHudStudioUI?.();
+          window.renderHudStudioWorkspace?.();
         } else if (target === "injector") {
-          window.syncInjectorUI?.();
+          window.renderInjectorModList?.();
         }
       };
 
@@ -713,11 +722,11 @@
     })();
   </script>
 
-  <script src="soundboard.js?v=25"></script>
-  <script src="ui-keybinds.js?v=25"></script>
-  <script src="storage.js?v=25"></script>
-  <script src="chat.js?v=30"></script>
-  <script src="banana-shop.js?v=25"></script>
+  <script src="soundboard.js?v=26"></script>
+  <script src="ui-keybinds.js?v=26"></script>
+  <script src="storage.js?v=26"></script>
+  <script src="chat.js?v=26"></script>
+  <script src="banana-shop.js?v=26"></script>
 
   <!-- PARALLEL & CACHED UNITY BOOT LOADER -->
   <script>
