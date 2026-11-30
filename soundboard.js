@@ -267,7 +267,6 @@
   window.syncModUI = function () {
     const m = window.gtagMods;
 
-    // Update toggle button labels
     Object.keys(MOD_LABELS).forEach((key) => {
       const btn = document.getElementById(`mod-${key}`);
       if (btn) {
@@ -277,7 +276,6 @@
       }
     });
 
-    // Update slider positions and readouts
     const sliderMap = [
       ["fov", "slider-fov", "val-fov", (v) => `${Number(v).toFixed(2)}x`],
       ["contrast", "slider-contrast", "val-contrast", (v) => `${v}%`],
@@ -294,7 +292,6 @@
       if (label) label.textContent = fmt(m[key]);
     });
 
-    // Toggle HUD & screen overlays
     document.getElementById("gtag-leaderboard")?.classList.toggle("gtag-hidden", !m.leaderboard);
     document.getElementById("crt-overlay")?.classList.toggle("gtag-hidden", !m.crt);
     document.getElementById("gtag-vignette")?.classList.toggle("gtag-hidden", !m.vignette);
@@ -317,7 +314,6 @@
     const perfHud = ensurePerfHud();
     perfHud.classList.toggle("gtag-hidden", !(m.fps || m.sessionclock));
 
-    // Compose Unity canvas CSS filter & transform
     const canvas = document.getElementById("unity-canvas");
     if (canvas) {
       const filters = [
