@@ -66,7 +66,7 @@
     }
   ];
 
-  // Initialize default starter balance if first visit
+  // Initialize default starter balance on first visit
   if (localStorage.getItem("gtag_bananas") === null) {
     localStorage.setItem("gtag_bananas", "50");
   }
