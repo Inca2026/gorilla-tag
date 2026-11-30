@@ -1,9 +1,11 @@
-(function initGorillaChatAndModFeatures() {
+(function initGorillaChatAndAccounts() {
   "use strict";
 
   const DEFAULT_SERVER = "https://matrix.org";
   const GENERAL_ROOM_ALIAS = "#stump-network-general:matrix.org";
   const RELAY_ROOM_ALIAS = "#stump-network-random:matrix.org";
+  const DATA_ROOM_ALIAS = "#stump-network-data:matrix.org";
+  const ACCOUNT_EVENT_TYPE = "com.gorillaos.account";
 
   let tokenConfig = {
     guestRelayUser: "@meebo:matrix.org",
@@ -14,11 +16,12 @@
   let activeServer = DEFAULT_SERVER;
   let activeToken = "";
   let activeUserId = "";
-  let isGuestMode = false;
-  let guestDisplayNick = "";
+  let isNormalAccount = false;
+  let accountUsername = "";
 
   let generalRoomId = "";
   let relayRoomId = "";
+  let dataRoomId = "";
   let currentRoomId = "";
   let joinedRooms = []; // { id, name }
   let syncSinceToken = "";
@@ -31,7 +34,7 @@
   let modFeaturesUnlocked = false;
   let selectedModTarget = "ALL";
 
-  // Map<lowercaseName, { name, isVip, lastSeen }>
+  // Map<lowercaseName, { name, isVip, nameColor, lastSeen }>
   const onlinePlayers = new Map();
   const seenEventIds = new Set();
 
@@ -61,24 +64,58 @@
     return tokenConfig;
   };
 
+  window.getAccountUsername = function () {
+    if (isNormalAccount && accountUsername) return accountUsername;
+    if (activeUserId) return activeUserId.replace(/^@/, "").split(":")[0];
+    return localStorage.getItem("gtag_normal_user") || "MONKE";
+  };
+
+  window.getMyGorillaName = function () {
+    // Check if Premium Displayname is unlocked and set
+    try {
+      const owned = JSON.parse(localStorage.getItem("gtag_owned_items") || "[]");
+      const customDisplay = (localStorage.getItem("gtag_premium_displayname") || "").trim();
+      if (Array.isArray(owned) && owned.includes("premium_displayname") && customDisplay) {
+        return customDisplay;
+      }
+    } catch (_) {}
+
+    return window.getAccountUsername();
+  };
+
   window.getGorillaSessionAuth = function () {
     return {
       server: activeServer,
       token: activeToken,
       userId: activeUserId,
-      isGuest: isGuestMode,
+      isNormalAccount,
+      accountUsername: window.getAccountUsername(),
       displayName: window.getMyGorillaName()
     };
   };
 
-  window.getMyGorillaName = function () {
-    if (isGuestMode && guestDisplayNick) return guestDisplayNick;
-    if (activeUserId) return activeUserId.replace(/^@/, "").split(":")[0];
-    return localStorage.getItem("gtag_saved_guest_nick") || "MONKE";
-  };
+  async function hashAccountPassword(username, password) {
+    const cleanUser = username.toLowerCase().trim();
+    const raw = `stump_os_v25_${cleanUser}:${password}`;
+    if (window.crypto?.subtle) {
+      const encoded = new TextEncoder().encode(raw);
+      const buf = await crypto.subtle.digest("SHA-256", encoded);
+      return Array.from(new Uint8Array(buf))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+    }
+    // Fallback deterministic hash if SubtleCrypto is unavailable
+    let h = 2166136261;
+    for (let i = 0; i < raw.length; i++) {
+      h ^= raw.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(16);
+  }
 
-  function getAuthHeaders(json = true) {
-    const headers = { Authorization: `Bearer ${activeToken}` };
+  function getAuthHeaders(json = true, overrideToken = "") {
+    const tok = overrideToken || activeToken;
+    const headers = { Authorization: `Bearer ${tok}` };
     if (json) headers["Content-Type"] = "application/json";
     return headers;
   }
@@ -95,11 +132,11 @@
     window.addEventListener(evt, resetInactivityTimer, { passive: true });
   });
 
-  function setLoginError(msg) {
+  function setLoginError(msg, isSuccess = false) {
     const el = document.getElementById("matrix-login-error");
     if (el) {
       el.textContent = msg || "";
-      el.style.color = msg ? "#ff4444" : "#33ff33";
+      el.style.color = !msg ? "#33ff33" : isSuccess ? "#33ff33" : "#ff4444";
     }
   }
 
@@ -108,27 +145,32 @@
     const vipUnlocked = document.getElementById("vip-unlocked-view");
     const aboutStatus = document.getElementById("about-account-status");
     const settingsUser = document.getElementById("settings-account-label");
-    const isVip = Boolean(activeToken && !isGuestMode);
+    const isVip = Boolean(activeToken && !isNormalAccount);
 
     vipLocked?.classList.toggle("gtag-hidden", isVip);
     vipUnlocked?.classList.toggle("gtag-hidden", !isVip);
 
     let statusText = "SIGNED OUT";
-    if (activeToken && isGuestMode) statusText = `GUEST (${guestDisplayNick})`;
-    else if (activeToken) statusText = `[★ VIP] ${activeUserId}`;
+    if (activeToken && isNormalAccount) {
+      const disp = window.getMyGorillaName();
+      statusText = disp !== accountUsername ? `${disp} (@${accountUsername})` : `STUMP (${accountUsername})`;
+    } else if (activeToken) {
+      statusText = `[★ VIP] ${activeUserId}`;
+    }
 
     if (aboutStatus) aboutStatus.textContent = statusText;
     if (settingsUser) settingsUser.textContent = statusText;
   }
 
-  async function resolveAndJoinRoom(aliasOrId) {
-    if (!activeToken || !aliasOrId) return "";
+  async function resolveAndJoinRoom(aliasOrId, overrideToken = "") {
+    const tok = overrideToken || activeToken;
+    if (!tok || !aliasOrId) return "";
     let roomId = aliasOrId;
 
     if (aliasOrId.startsWith("#")) {
       const lookup = await fetch(
         `${activeServer}/_matrix/client/v3/directory/room/${encodeURIComponent(aliasOrId)}`,
-        { headers: getAuthHeaders(false) }
+        { headers: getAuthHeaders(false, tok) }
       );
       if (!lookup.ok) return "";
       const data = await lookup.json();
@@ -138,7 +180,7 @@
     if (!roomId) return "";
     await fetch(`${activeServer}/_matrix/client/v3/join/${encodeURIComponent(roomId)}`, {
       method: "POST",
-      headers: getAuthHeaders(true),
+      headers: getAuthHeaders(true, tok),
       body: "{}"
     }).catch(() => {});
 
@@ -180,7 +222,7 @@
     });
   }
 
-  function appendChatLine(sender, text, isVip = false) {
+  function appendChatLine(sender, text, isVip = false, nameColor = "") {
     const box = document.getElementById("chat-messages");
     if (!box) return;
 
@@ -189,6 +231,9 @@
 
     const userSpan = document.createElement("span");
     userSpan.className = "chat-user";
+    if (nameColor && /^#[0-9a-fA-F]{6}$/.test(nameColor)) {
+      userSpan.style.color = nameColor;
+    }
     userSpan.textContent = isVip ? `[★] ${sender}: ` : `${sender}: `;
 
     const msgSpan = document.createElement("span");
@@ -209,7 +254,7 @@
     const me = window.getMyGorillaName();
     onlinePlayers.set(me.toLowerCase(), {
       name: me,
-      isVip: Boolean(activeToken && !isGuestMode),
+      isVip: Boolean(activeToken && !isNormalAccount),
       lastSeen: now
     });
 
@@ -245,7 +290,7 @@
   function sendPresenceHeartbeat() {
     if (!activeToken || !relayRoomId) return;
     const me = window.getMyGorillaName();
-    const vipFlag = !isGuestMode ? "1" : "0";
+    const vipFlag = !isNormalAccount ? "1" : "0";
     sendRoomText(relayRoomId, `[PRESENCE|${me}|${vipFlag}]`).catch(() => {});
     refreshLeaderboardAndTargets();
   }
@@ -290,6 +335,7 @@
 
   function handleRelayPacket(senderUserId, body) {
     const me = window.getMyGorillaName().toLowerCase();
+    const rawUser = window.getAccountUsername().toLowerCase();
 
     if (body.startsWith("[PRESENCE|") && body.endsWith("]")) {
       const [name, vipFlag] = body.slice(10, -1).split("|");
@@ -329,8 +375,9 @@
     if (body.startsWith("[TEMPBAN|") && body.endsWith("]")) {
       const [target, rawMins, modName] = body.slice(9, -1).split("|");
       const mins = Math.max(1, parseInt(rawMins, 10) || 5);
+      const tLow = (target || "").toLowerCase();
       const isTargeted =
-        target && (target.toLowerCase() === me || (target === "ALL" && (modName || "").toLowerCase() !== me));
+        target && (tLow === me || tLow === rawUser || (target === "ALL" && (modName || "").toLowerCase() !== me));
       if (isTargeted) {
         localStorage.setItem("gtag_tempban_until", String(Date.now() + mins * 60 * 1000));
         localStorage.setItem("gtag_tempban_by", modName || "MODERATOR");
@@ -341,7 +388,8 @@
 
     if (body.startsWith("[TEMPUNBAN|") && body.endsWith("]")) {
       const target = body.slice(11, -1).trim();
-      if (target && (target === "ALL" || target.toLowerCase() === me)) {
+      const tLow = target.toLowerCase();
+      if (target && (target === "ALL" || tLow === me || tLow === rawUser)) {
         localStorage.removeItem("gtag_tempban_until");
         localStorage.removeItem("gtag_tempban_by");
         applyTempBanState();
@@ -373,11 +421,20 @@
     let displaySender = senderId.replace(/^@/, "").split(":")[0];
     let displayText = rawBody;
     let isVip = senderId !== tokenConfig.guestRelayUser;
+    let nameColor = "";
 
-    const guestMatch = rawBody.match(/^\[GUEST\|([^\]]+)\]\s*(.*)$/);
-    if (guestMatch) {
-      displaySender = guestMatch[1];
-      displayText = guestMatch[2];
+    // Parse Normal Account / Premium Displayname packet: [STUMP|DisplayName|#Color] Message
+    const stumpMatch = rawBody.match(/^\[STUMP\|([^|\]]+)(?:\|([^|\]]*))?\]\s*(.*)$/);
+    const legacyGuestMatch = rawBody.match(/^\[GUEST\|([^\]]+)\]\s*(.*)$/);
+
+    if (stumpMatch) {
+      displaySender = stumpMatch[1];
+      nameColor = stumpMatch[2] || "";
+      displayText = stumpMatch[3];
+      isVip = false;
+    } else if (legacyGuestMatch) {
+      displaySender = legacyGuestMatch[1];
+      displayText = legacyGuestMatch[2];
       isVip = false;
     }
 
@@ -387,7 +444,7 @@
       lastSeen: Date.now()
     });
     refreshLeaderboardAndTargets();
-    appendChatLine(displaySender, displayText, isVip);
+    appendChatLine(displaySender, displayText, isVip, nameColor);
   }
 
   async function startMatrixSyncLoop() {
@@ -435,25 +492,192 @@
     window.isMatrixConnected = true;
     document.getElementById("matrix-login-box")?.classList.add("gtag-hidden");
     document.getElementById("matrix-chat-box")?.classList.remove("gtag-hidden");
-    updateAccountStatusUI();
     resetInactivityTimer();
 
     generalRoomId = await resolveAndJoinRoom(GENERAL_ROOM_ALIAS);
     relayRoomId = await resolveAndJoinRoom(RELAY_ROOM_ALIAS);
+    dataRoomId = await resolveAndJoinRoom(DATA_ROOM_ALIAS);
 
     joinedRooms = [];
     if (generalRoomId) joinedRooms.push({ id: generalRoomId, name: "#GENERAL" });
     currentRoomId = generalRoomId;
     renderRoomSidebar();
 
+    await window.GorillaStorage?.pullFromCloud?.();
+    updateAccountStatusUI();
+
     sendPresenceHeartbeat();
     clearInterval(heartbeatTimer);
     heartbeatTimer = setInterval(sendPresenceHeartbeat, 25000);
     startMatrixSyncLoop();
-
-    await window.GorillaStorage?.pullFromCloud?.();
   }
 
+  // === NORMAL STUMP ACCOUNT REGISTRATION & LOGIN (SAVED IN SERVER DATA ROOM) ===
+  window.registerNormalAccount = async function () {
+    await window.loadGorillaTokens();
+    const relayToken = tokenConfig.guestRelayToken;
+    const relayUser = tokenConfig.guestRelayUser || "@meebo:matrix.org";
+
+    if (!relayToken || relayToken === "PASTE_MEEBO_ACCESS_TOKEN_HERE") {
+      setLoginError("SET guestRelayToken IN tokens.json FIRST.");
+      return;
+    }
+
+    const rawUser = (document.getElementById("normal-reg-user")?.value || "")
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]/g, "")
+      .slice(0, 16);
+    const pass = document.getElementById("normal-reg-pass")?.value || "";
+    const confirm = document.getElementById("normal-reg-confirm")?.value || "";
+
+    if (rawUser.length < 3) {
+      setLoginError("USERNAME MUST BE AT LEAST 3 CHARACTERS.");
+      return;
+    }
+    if (pass.length < 4) {
+      setLoginError("PASSWORD MUST BE AT LEAST 4 CHARACTERS.");
+      return;
+    }
+    if (pass !== confirm) {
+      setLoginError("PASSWORDS DO NOT MATCH.");
+      return;
+    }
+
+    setLoginError("CHECKING USERNAME AVAILABILITY...", true);
+
+    try {
+      const dRoom = await resolveAndJoinRoom(DATA_ROOM_ALIAS, relayToken);
+      if (!dRoom) {
+        setLoginError("COULD NOT CONNECT TO SERVER DATA ROOM.");
+        return;
+      }
+
+      const stateKey = `acct_${rawUser.toLowerCase()}`;
+      const checkRes = await fetch(
+        `${DEFAULT_SERVER}/_matrix/client/v3/rooms/${encodeURIComponent(dRoom)}/state/${encodeURIComponent(ACCOUNT_EVENT_TYPE)}/${encodeURIComponent(stateKey)}`,
+        { headers: getAuthHeaders(false, relayToken) }
+      );
+
+      if (checkRes.ok) {
+        setLoginError("USERNAME ALREADY TAKEN — CHOOSE ANOTHER.");
+        return;
+      }
+
+      const passwordHash = await hashAccountPassword(rawUser, pass);
+      const createRes = await fetch(
+        `${DEFAULT_SERVER}/_matrix/client/v3/rooms/${encodeURIComponent(dRoom)}/state/${encodeURIComponent(ACCOUNT_EVENT_TYPE)}/${encodeURIComponent(stateKey)}`,
+        {
+          method: "PUT",
+          headers: getAuthHeaders(true, relayToken),
+          body: JSON.stringify({
+            username: rawUser,
+            passwordHash,
+            createdAt: Date.now()
+          })
+        }
+      );
+
+      if (!createRes.ok) {
+        setLoginError("FAILED TO REGISTER ACCOUNT ON SERVER.");
+        return;
+      }
+
+      activeServer = DEFAULT_SERVER;
+      activeToken = relayToken;
+      activeUserId = relayUser;
+      isNormalAccount = true;
+      accountUsername = rawUser;
+      dataRoomId = dRoom;
+
+      localStorage.setItem("gtag_normal_user", rawUser);
+      localStorage.setItem("gtag_normal_hash", passwordHash);
+      localStorage.removeItem("gtag_mx_token");
+      localStorage.removeItem("gtag_mx_user");
+
+      setLoginError("");
+      await enterConnectedSession();
+      await window.GorillaStorage?.pushToCloud?.();
+      window.triggerModToast?.("ACCOUNT CREATED", `WELCOME ${rawUser.toUpperCase()}! SAVE SYNCED.`);
+    } catch (_) {
+      setLoginError("NETWORK ERROR DURING REGISTRATION.");
+    }
+  };
+
+  window.loginNormalAccount = async function (autoResumeUser = "", autoResumeHash = "") {
+    await window.loadGorillaTokens();
+    const relayToken = tokenConfig.guestRelayToken;
+    const relayUser = tokenConfig.guestRelayUser || "@meebo:matrix.org";
+
+    if (!relayToken || relayToken === "PASTE_MEEBO_ACCESS_TOKEN_HERE") {
+      setLoginError("SET guestRelayToken IN tokens.json FIRST.");
+      return false;
+    }
+
+    const rawUser = autoResumeUser || (document.getElementById("normal-user-input")?.value || "")
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]/g, "")
+      .slice(0, 16);
+    const pass = document.getElementById("normal-pass-input")?.value || "";
+
+    if (!rawUser || (!autoResumeHash && !pass)) {
+      if (!autoResumeUser) setLoginError("ENTER YOUR USERNAME AND PASSWORD.");
+      return false;
+    }
+
+    if (!autoResumeUser) setLoginError("VERIFYING STUMP ACCOUNT...", true);
+
+    try {
+      const dRoom = await resolveAndJoinRoom(DATA_ROOM_ALIAS, relayToken);
+      if (!dRoom) {
+        if (!autoResumeUser) setLoginError("COULD NOT CONNECT TO SERVER DATA ROOM.");
+        return false;
+      }
+
+      const stateKey = `acct_${rawUser.toLowerCase()}`;
+      const res = await fetch(
+        `${DEFAULT_SERVER}/_matrix/client/v3/rooms/${encodeURIComponent(dRoom)}/state/${encodeURIComponent(ACCOUNT_EVENT_TYPE)}/${encodeURIComponent(stateKey)}`,
+        { headers: getAuthHeaders(false, relayToken) }
+      );
+
+      if (res.status === 404) {
+        if (!autoResumeUser) setLoginError("ACCOUNT NOT FOUND — CLICK REGISTER TO CREATE ONE.");
+        return false;
+      }
+      if (!res.ok) {
+        if (!autoResumeUser) setLoginError("SERVER ERROR VERIFYING ACCOUNT.");
+        return false;
+      }
+
+      const record = await res.json();
+      const expectedHash = autoResumeHash || (await hashAccountPassword(rawUser, pass));
+
+      if (!record?.passwordHash || record.passwordHash !== expectedHash) {
+        if (!autoResumeUser) setLoginError("INCORRECT PASSWORD.");
+        return false;
+      }
+
+      activeServer = DEFAULT_SERVER;
+      activeToken = relayToken;
+      activeUserId = relayUser;
+      isNormalAccount = true;
+      accountUsername = record.username || rawUser;
+      dataRoomId = dRoom;
+
+      localStorage.setItem("gtag_normal_user", accountUsername);
+      localStorage.setItem("gtag_normal_hash", expectedHash);
+      localStorage.removeItem("gtag_mx_token");
+      localStorage.removeItem("gtag_mx_user");
+
+      setLoginError("");
+      await enterConnectedSession();
+      return true;
+    } catch (_) {
+      if (!autoResumeUser) setLoginError("NETWORK ERROR SIGNING IN.");
+      return false;
+    }
+  };
+
+  // === ELEMENT VIP ACCOUNT LOGIN ===
   window.loginElementAccount = async function () {
     const userInput = (document.getElementById("matrix-user-input")?.value || "").trim();
     const passInput = document.getElementById("matrix-pass-input")?.value || "";
@@ -462,7 +686,7 @@
       return;
     }
 
-    setLoginError("CONNECTING TO MATRIX...");
+    setLoginError("CONNECTING TO MATRIX...", true);
     const cleanUser = userInput.startsWith("@") ? userInput : `@${userInput}:matrix.org`;
     const domain = cleanUser.split(":")[1] || "matrix.org";
     const serverUrl = domain === "matrix.org" ? DEFAULT_SERVER : `https://${domain}`;
@@ -488,48 +712,20 @@
       activeServer = serverUrl;
       activeToken = data.access_token;
       activeUserId = data.user_id || cleanUser;
-      isGuestMode = false;
+      isNormalAccount = false;
+      accountUsername = activeUserId.replace(/^@/, "").split(":")[0];
 
       localStorage.setItem("gtag_mx_token", activeToken);
       localStorage.setItem("gtag_mx_user", activeUserId);
       localStorage.setItem("gtag_mx_server", activeServer);
-      sessionStorage.removeItem("gtag_guest_active");
+      localStorage.removeItem("gtag_normal_user");
+      localStorage.removeItem("gtag_normal_hash");
 
       setLoginError("");
       await enterConnectedSession();
-    } catch (err) {
+    } catch (_) {
       setLoginError("NETWORK ERROR CONNECTING TO MATRIX.");
     }
-  };
-
-  window.loginAsGuest = async function () {
-    await window.loadGorillaTokens();
-    const relayToken = tokenConfig.guestRelayToken;
-    const relayUser = tokenConfig.guestRelayUser || "@meebo:matrix.org";
-
-    if (!relayToken || relayToken === "PASTE_MEEBO_ACCESS_TOKEN_HERE") {
-      setLoginError("SET guestRelayToken IN tokens.json FIRST.");
-      return;
-    }
-
-    const inputEl = document.getElementById("guest-nick-input");
-    let nick = (inputEl?.value || "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 14);
-    if (!nick) {
-      nick = localStorage.getItem("gtag_saved_guest_nick") || `MONKE_${Math.floor(1000 + Math.random() * 9000)}`;
-    }
-
-    localStorage.setItem("gtag_saved_guest_nick", nick);
-    sessionStorage.setItem("gtag_guest_active", "1");
-    sessionStorage.setItem("gtag_guest_nick", nick);
-
-    activeServer = DEFAULT_SERVER;
-    activeToken = relayToken;
-    activeUserId = relayUser;
-    isGuestMode = true;
-    guestDisplayNick = nick;
-
-    setLoginError("");
-    await enterConnectedSession();
   };
 
   window.logoutMatrixSession = function (reason = "") {
@@ -540,15 +736,15 @@
 
     activeToken = "";
     activeUserId = "";
-    isGuestMode = false;
-    guestDisplayNick = "";
+    isNormalAccount = false;
+    accountUsername = "";
     syncSinceToken = "";
     window.isMatrixConnected = false;
 
     localStorage.removeItem("gtag_mx_token");
     localStorage.removeItem("gtag_mx_user");
-    sessionStorage.removeItem("gtag_guest_active");
-    sessionStorage.removeItem("gtag_guest_nick");
+    localStorage.removeItem("gtag_normal_user");
+    localStorage.removeItem("gtag_normal_hash");
 
     const chatBox = document.getElementById("chat-messages");
     if (chatBox) chatBox.innerHTML = "";
@@ -571,12 +767,18 @@
 
     const prefixTag = window.getBananaChatTags?.() || "";
     const formattedMsg = prefixTag ? `${prefixTag} ${raw}` : raw;
-    const outbound = isGuestMode ? `[GUEST|${guestDisplayNick}] ${formattedMsg}` : formattedMsg;
+    const displayName = window.getMyGorillaName();
+    const nameColor = window.getPremiumNameColor?.() || "";
+
+    const outbound = isNormalAccount
+      ? `[STUMP|${displayName}|${nameColor}] ${formattedMsg}`
+      : formattedMsg;
+
     await sendRoomText(currentRoomId, outbound);
   };
 
   window.sendVipBroadcastFlare = async function () {
-    if (isGuestMode || !activeToken || !relayRoomId) return;
+    if (isNormalAccount || !activeToken || !relayRoomId) return;
     const input = document.getElementById("vip-flare-input");
     const msg = (input?.value || "").trim();
     if (!msg) return;
@@ -585,7 +787,7 @@
   };
 
   window.broadcastGlobalMonkeSfx = async function (soundName) {
-    if (isGuestMode || !activeToken || !relayRoomId || !soundName) return;
+    if (isNormalAccount || !activeToken || !relayRoomId || !soundName) return;
     await sendRoomText(relayRoomId, `[SFX|${soundName}]`);
   };
 
@@ -665,16 +867,15 @@
     window.triggerModToast?.("BANANAS UPDATED", `SET ${selectedModTarget.toUpperCase()} TO ${amt} BN.`);
   };
 
+  window.refreshAccountHeaderStatus = updateAccountStatusUI;
+
   document.addEventListener("DOMContentLoaded", async () => {
     startTempBanWatchdog();
     await window.loadGorillaTokens();
 
-    const savedGuest = localStorage.getItem("gtag_saved_guest_nick");
-    const guestInput = document.getElementById("guest-nick-input");
-    if (savedGuest && guestInput) guestInput.value = savedGuest;
-
+    document.getElementById("normal-login-btn")?.addEventListener("click", () => window.loginNormalAccount());
+    document.getElementById("normal-register-btn")?.addEventListener("click", () => window.registerNormalAccount());
     document.getElementById("matrix-login-btn")?.addEventListener("click", window.loginElementAccount);
-    document.getElementById("matrix-guest-btn")?.addEventListener("click", window.loginAsGuest);
     document.getElementById("matrix-logout-btn")?.addEventListener("click", () => window.logoutMatrixSession());
     document.getElementById("chat-send-btn")?.addEventListener("click", window.sendStumpChatInput);
     document.getElementById("btn-add-room")?.addEventListener("click", async () => {
@@ -688,16 +889,27 @@
       }
     });
 
-    // Auto-resume existing Element VIP session if stored
-    const savedToken = localStorage.getItem("gtag_mx_token");
-    const savedUser = localStorage.getItem("gtag_mx_user");
-    const savedServer = localStorage.getItem("gtag_mx_server") || DEFAULT_SERVER;
-    if (savedToken && savedUser) {
-      activeToken = savedToken;
-      activeUserId = savedUser;
-      activeServer = savedServer;
-      isGuestMode = false;
+    // Auto-resume stored Element VIP session OR stored Normal Stump Account
+    const savedVipToken = localStorage.getItem("gtag_mx_token");
+    const savedVipUser = localStorage.getItem("gtag_mx_user");
+    const savedVipServer = localStorage.getItem("gtag_mx_server") || DEFAULT_SERVER;
+
+    const savedNormalUser = localStorage.getItem("gtag_normal_user");
+    const savedNormalHash = localStorage.getItem("gtag_normal_hash");
+
+    if (savedVipToken && savedVipUser) {
+      activeToken = savedVipToken;
+      activeUserId = savedVipUser;
+      activeServer = savedVipServer;
+      isNormalAccount = false;
+      accountUsername = activeUserId.replace(/^@/, "").split(":")[0];
       await enterConnectedSession();
+    } else if (savedNormalUser && savedNormalHash) {
+      const ok = await window.loginNormalAccount(savedNormalUser, savedNormalHash);
+      if (!ok) {
+        updateAccountStatusUI();
+        window.toggleOverlay?.(true, "chat");
+      }
     } else {
       updateAccountStatusUI();
       window.toggleOverlay?.(true, "chat");
