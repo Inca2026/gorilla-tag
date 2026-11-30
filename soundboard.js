@@ -1,4 +1,4 @@
-(function initGorillaSoundboardAndMods() {
+(function initGorillaSoundboardModsAndInjector() {
   "use strict";
 
   const DEFAULT_MODS = {
@@ -69,6 +69,15 @@
     matrixrain: "MATRIX TINT OVERLAY"
   };
 
+  const INJECTOR_MODULES = {
+    wireframe: "WIREFRAME ESP TINT",
+    longarms: "WIDE-ARM FOV BOOST",
+    lowgrav: "MOON-JUMP TRAIL FX",
+    autohop: "BUNNY-HOP PULSE",
+    chromeshader: "CHROME PHOSPHOR LUT",
+    radar: "STUMP SONAR PING"
+  };
+
   const VIP_SOUNDS = new Set(["banshee", "airhorn", "shinyrock"]);
 
   window.gtagMods = { ...DEFAULT_MODS };
@@ -78,6 +87,127 @@
       window.gtagMods = { ...DEFAULT_MODS, ...saved };
     }
   } catch (_) {}
+
+  // === MONKE INJECTOR STATE ===
+  let injectorState = {
+    selected: {
+      wireframe: false,
+      longarms: false,
+      lowgrav: false,
+      autohop: false,
+      chromeshader: false,
+      radar: false
+    },
+    injected: {
+      wireframe: false,
+      longarms: false,
+      lowgrav: false,
+      autohop: false,
+      chromeshader: false,
+      radar: false
+    }
+  };
+
+  function loadInjectorState() {
+    try {
+      const saved = JSON.parse(localStorage.getItem("gtag_injector_mods") || "null");
+      if (saved && typeof saved === "object") {
+        injectorState.selected = { ...injectorState.selected, ...(saved.selected || {}) };
+        injectorState.injected = { ...injectorState.injected, ...(saved.injected || {}) };
+      }
+    } catch (_) {}
+  }
+
+  function saveInjectorState() {
+    localStorage.setItem("gtag_injector_mods", JSON.stringify(injectorState));
+  }
+
+  loadInjectorState();
+
+  function appendInjectorLog(msg) {
+    const logEl = document.getElementById("injector-console-log");
+    if (!logEl) return;
+    const line = document.createElement("div");
+    const stamp = new Date().toLocaleTimeString([], { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    line.textContent = `[${stamp}] > ${msg}`;
+    logEl.appendChild(line);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  window.syncInjectorUI = function () {
+    loadInjectorState();
+    let activeCount = 0;
+
+    Object.keys(INJECTOR_MODULES).forEach((key) => {
+      const btn = document.getElementById(`inj-mod-${key}`);
+      const isInjected = Boolean(injectorState.injected[key]);
+      const isSelected = Boolean(injectorState.selected[key]);
+      if (isInjected) activeCount += 1;
+
+      if (btn) {
+        const prefix = isInjected ? "[ON]" : isSelected ? "[✓]" : "[ ]";
+        btn.textContent = `${prefix} ${INJECTOR_MODULES[key]}`;
+        btn.classList.toggle("active", isInjected || isSelected);
+      }
+    });
+
+    const pill = document.getElementById("injector-status-pill");
+    if (pill) {
+      pill.textContent = activeCount > 0 ? `INJECTED (${activeCount})` : "READY";
+      pill.style.color = activeCount > 0 ? "#00ff88" : "#9cff9c";
+    }
+  };
+
+  window.toggleInjectorModule = function (key) {
+    if (!(key in INJECTOR_MODULES)) return;
+    injectorState.selected[key] = !injectorState.selected[key];
+    saveInjectorState();
+    window.playTerminalSfx?.("click");
+    window.syncInjectorUI();
+    appendInjectorLog(
+      `${injectorState.selected[key] ? "QUEUED" : "UNQUEUED"} MODULE: ${INJECTOR_MODULES[key]}`
+    );
+  };
+
+  window.injectSelectedMonkeModules = function () {
+    const keys = Object.keys(INJECTOR_MODULES);
+    const chosen = keys.filter((k) => injectorState.selected[k]);
+
+    if (chosen.length === 0) {
+      window.playTerminalSfx?.("error");
+      appendInjectorLog("NO MODULES SELECTED — CLICK MODULES ABOVE TO QUEUE.");
+      window.triggerModToast?.("MONKE INJECTOR", "SELECT AT LEAST ONE MODULE FIRST.");
+      return;
+    }
+
+    keys.forEach((k) => {
+      injectorState.injected[k] = Boolean(injectorState.selected[k]);
+    });
+    saveInjectorState();
+
+    window.playTerminalSfx?.("open");
+    window.syncInjectorUI();
+    window.syncModUI();
+
+    chosen.forEach((k) => {
+      appendInjectorLog(`INJECTED ${INJECTOR_MODULES[k]} [OK]`);
+    });
+    window.triggerModToast?.("INJECTION COMPLETE", `ACTIVATED ${chosen.length} CLIENT MODULE(S).`);
+  };
+
+  window.purgeInjectedMonkeModules = function () {
+    Object.keys(INJECTOR_MODULES).forEach((k) => {
+      injectorState.selected[k] = false;
+      injectorState.injected[k] = false;
+    });
+    saveInjectorState();
+
+    window.playTerminalSfx?.("close");
+    window.syncInjectorUI();
+    window.syncModUI();
+    appendInjectorLog("EJECTED ALL CLIENT MODULES — CLEAN STATE RESTORED.");
+    window.triggerModToast?.("MODULES EJECTED", "ALL INJECTED MODULES REMOVED.");
+  };
 
   // === SINGLETON WEB AUDIO ENGINE ===
   let sharedAudioCtx = null;
@@ -195,7 +325,7 @@
     }
 
     if (!isRemote && VIP_SOUNDS.has(soundName)) {
-      const isVip = Boolean(window.isMatrixConnected && sessionStorage.getItem("gtag_guest_active") !== "1");
+      const isVip = Boolean(window.isMatrixConnected && localStorage.getItem("gtag_mx_token"));
       if (isVip) {
         window.broadcastGlobalMonkeSfx?.(soundName);
       } else {
@@ -266,6 +396,7 @@
 
   window.syncModUI = function () {
     const m = window.gtagMods;
+    const inj = injectorState.injected;
 
     Object.keys(MOD_LABELS).forEach((key) => {
       const btn = document.getElementById(`mod-${key}`);
@@ -295,15 +426,15 @@
     document.getElementById("gtag-leaderboard")?.classList.toggle("gtag-hidden", !m.leaderboard);
     document.getElementById("crt-overlay")?.classList.toggle("gtag-hidden", !m.crt);
     document.getElementById("gtag-vignette")?.classList.toggle("gtag-hidden", !m.vignette);
-    document.getElementById("gtag-speedlines")?.classList.toggle("gtag-hidden", !m.speedlines);
+    document.getElementById("gtag-speedlines")?.classList.toggle("gtag-hidden", !(m.speedlines || inj.lowgrav));
     document.getElementById("gtag-cinematic")?.classList.toggle("gtag-hidden", !m.cinematic);
     document.getElementById("gtag-keystrokes")?.classList.toggle("gtag-hidden", !m.keystrokes);
 
     const crosshair = document.getElementById("gtag-crosshair");
     if (crosshair) {
-      const showCrosshair = Boolean(m.crosshair || m.rgbcrosshair || m.vipreticle);
+      const showCrosshair = Boolean(m.crosshair || m.rgbcrosshair || m.vipreticle || inj.radar);
       crosshair.classList.toggle("gtag-hidden", !showCrosshair);
-      crosshair.textContent = m.vipreticle ? "◆" : "+";
+      crosshair.textContent = m.vipreticle ? "◆" : inj.radar ? "◎" : "+";
     }
 
     const terminal = document.querySelector(".gtag-terminal");
@@ -328,8 +459,11 @@
       if (m.lavavision) {
         filters.push("sepia(100%)", "hue-rotate(-35deg)", "saturate(340%)", "contrast(130%)");
       }
-      if (m.blueprint) {
+      if (m.blueprint || inj.wireframe) {
         filters.push("invert(92%)", "sepia(100%)", "hue-rotate(175deg)", "saturate(320%)");
+      }
+      if (inj.chromeshader) {
+        filters.push("grayscale(85%)", "contrast(165%)", "brightness(115%)");
       }
       if (m.matrixrain) {
         filters.push("sepia(90%)", "hue-rotate(85deg)", "saturate(280%)", "contrast(125%)");
@@ -349,13 +483,17 @@
 
       canvas.style.filter = filters.join(" ");
 
-      const baseScale = m.ultrafov ? Math.max(1.3, Number(m.fov)) : Number(m.fov);
+      let baseScale = Number(m.fov);
+      if (m.ultrafov) baseScale = Math.max(1.3, baseScale);
+      if (inj.longarms) baseScale = Math.max(1.22, baseScale);
+
       const scaleX = m.mirrorview ? -baseScale : baseScale;
       const jitterX = m.vhsglitch ? (Math.random() - 0.5) * 4 : 0;
       canvas.style.transform = `translateX(${jitterX}px) scale(${scaleX}, ${baseScale})`;
     }
 
     applyGameVolume();
+    window.syncInjectorUI();
   };
 
   window.updateSliderMod = function (key, value) {
@@ -398,7 +536,7 @@
     window.triggerModToast("COSMETIC RESET", "CLEARED LOCAL HAT / VIEW TRANSFORM OVERLAY.");
   };
 
-  // === KEYSTROKE HUD & SPACEBAR AUTO-HOP ===
+  // === KEYSTROKE HUD, SPACEBAR AUTO-HOP & SONAR PULSE ===
   let spaceHeld = false;
 
   window.addEventListener("keydown", (e) => {
@@ -422,7 +560,8 @@
   }, true);
 
   setInterval(() => {
-    if (!window.gtagMods?.autohop || !spaceHeld) return;
+    const autoHopEnabled = Boolean(window.gtagMods?.autohop || injectorState.injected?.autohop);
+    if (!autoHopEnabled || !spaceHeld) return;
     const overlay = document.getElementById("gtag-overlay");
     if (overlay && !overlay.classList.contains("gtag-hidden")) return;
 
@@ -432,6 +571,16 @@
       target.dispatchEvent(new KeyboardEvent("keyup", { key: " ", code: "Space", keyCode: 32, bubbles: true }));
     }, 35);
   }, 95);
+
+  setInterval(() => {
+    if (!injectorState.injected?.radar) return;
+    const overlay = document.getElementById("gtag-overlay");
+    if (overlay && !overlay.classList.contains("gtag-hidden")) return;
+    const ctx = getAudioContext();
+    if (ctx) {
+      playTone(ctx, { type: "sine", freq: 1040, endFreq: 1420, duration: 0.14, gain: 0.08 });
+    }
+  }, 4500);
 
   // === REAL-TIME ANIMATION LOOP (FPS, SESSION CLOCK, RGB EFFECTS) ===
   function animationTick(now) {
@@ -485,6 +634,7 @@
   }
 
   document.addEventListener("DOMContentLoaded", () => {
+    window.syncInjectorUI();
     window.syncModUI();
     requestAnimationFrame(animationTick);
   });
