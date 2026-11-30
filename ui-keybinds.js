@@ -1,4 +1,4 @@
-(function initGorillaKeybinds() {
+(function initGorillaKeybindsAndHudStudio() {
   "use strict";
 
   const DEFAULT_KEYBINDS = { toggle: "Tab", chat: "t", sounds: "b" };
@@ -15,12 +15,236 @@
 
   function isUserSignedIn() {
     return Boolean(
-      localStorage.getItem("gtag_mx_token") ||
       window.isMatrixConnected ||
-      sessionStorage.getItem("gtag_guest_active") === "1"
+      localStorage.getItem("gtag_mx_token") ||
+      (localStorage.getItem("gtag_normal_user") && localStorage.getItem("gtag_normal_hash"))
     );
   }
 
+  // === HUD STUDIO STATE & PRESETS ===
+  const DEFAULT_HUD_STUDIO = {
+    opacity: 90,
+    scale: 100,
+    radius: 10,
+    accent: "#33ff33",
+    showStats: true,
+    showLeaderboard: true,
+    showKeystrokes: false,
+    showHint: true
+  };
+
+  const HUD_PRESETS = {
+    default: {
+      opacity: 90,
+      scale: 100,
+      radius: 10,
+      accent: "#33ff33",
+      showStats: true,
+      showLeaderboard: true,
+      showKeystrokes: false,
+      showHint: true
+    },
+    streamer: {
+      opacity: 85,
+      scale: 105,
+      radius: 14,
+      accent: "#ffaa00",
+      showStats: true,
+      showLeaderboard: true,
+      showKeystrokes: true,
+      showHint: false
+    },
+    minimal: {
+      opacity: 65,
+      scale: 90,
+      radius: 6,
+      accent: "#9cff9c",
+      showStats: true,
+      showLeaderboard: false,
+      showKeystrokes: false,
+      showHint: false
+    },
+    neon: {
+      opacity: 95,
+      scale: 100,
+      radius: 16,
+      accent: "#00e5ff",
+      showStats: true,
+      showLeaderboard: true,
+      showKeystrokes: true,
+      showHint: true
+    }
+  };
+
+  function getHudStudioState() {
+    try {
+      const saved = JSON.parse(localStorage.getItem("gtag_hud_studio") || "null");
+      if (saved && typeof saved === "object") {
+        return { ...DEFAULT_HUD_STUDIO, ...saved };
+      }
+    } catch (_) {}
+    return { ...DEFAULT_HUD_STUDIO };
+  }
+
+  function saveHudStudioState(state) {
+    localStorage.setItem("gtag_hud_studio", JSON.stringify(state));
+  }
+
+  function hexToRgba(hex, alpha) {
+    const clean = (hex || "#33ff33").replace("#", "");
+    if (clean.length !== 6) return `rgba(13, 18, 13, ${alpha})`;
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    return `rgba(${Math.round(r * 0.12)}, ${Math.round(g * 0.14)}, ${Math.round(b * 0.12)}, ${alpha})`;
+  }
+
+  window.applyHudStudioSettings = function () {
+    const s = getHudStudioState();
+    const alpha = Math.max(0.25, Math.min(1, Number(s.opacity) / 100));
+    const scaleFactor = Math.max(0.75, Math.min(1.3, Number(s.scale) / 100));
+    const radiusPx = `${Math.max(0, Number(s.radius) || 0)}px`;
+    const accent = /^#[0-9a-fA-F]{6}$/.test(s.accent) ? s.accent : "#33ff33";
+    const bgTint = hexToRgba(accent, alpha);
+
+    const moduleMap = [
+      { id: "gtag-stats-hud", visible: s.showStats, origin: "top left" },
+      { id: "gtag-leaderboard", visible: s.showLeaderboard, origin: "top right" },
+      { id: "gtag-keystrokes", visible: s.showKeystrokes, origin: "bottom left" },
+      { id: "gtag-hud-hint", visible: s.showHint, origin: "bottom left" }
+    ];
+
+    moduleMap.forEach(({ id, visible, origin }) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+
+      if (!isEditingHud) {
+        el.classList.toggle("gtag-hidden", !visible);
+      }
+
+      if (id === "gtag-keystrokes") {
+        el.style.transformOrigin = origin;
+        el.style.transform = `scale(${scaleFactor})`;
+        el.querySelectorAll(".gtag-key-cap").forEach((cap) => {
+          cap.style.borderColor = accent;
+          cap.style.borderRadius = radiusPx;
+          cap.style.backgroundColor = bgTint;
+        });
+      } else {
+        el.style.borderColor = accent;
+        el.style.borderRadius = radiusPx;
+        el.style.backgroundColor = bgTint;
+        el.style.transformOrigin = origin;
+        el.style.transform = `scale(${scaleFactor})`;
+      }
+    });
+  };
+
+  window.syncHudStudioUI = function () {
+    const s = getHudStudioState();
+
+    const opacitySlider = document.getElementById("slider-hud-opacity");
+    const opacityVal = document.getElementById("val-hud-opacity");
+    if (opacitySlider) opacitySlider.value = s.opacity;
+    if (opacityVal) opacityVal.textContent = `${s.opacity}%`;
+
+    const scaleSlider = document.getElementById("slider-hud-scale");
+    const scaleVal = document.getElementById("val-hud-scale");
+    if (scaleSlider) scaleSlider.value = s.scale;
+    if (scaleVal) scaleVal.textContent = `${s.scale}%`;
+
+    const radiusSlider = document.getElementById("slider-hud-radius");
+    const radiusVal = document.getElementById("val-hud-radius");
+    if (radiusSlider) radiusSlider.value = s.radius;
+    if (radiusVal) radiusVal.textContent = `${s.radius}px`;
+
+    const accentPicker = document.getElementById("picker-hud-accent");
+    const accentVal = document.getElementById("val-hud-accent");
+    if (accentPicker) accentPicker.value = s.accent;
+    if (accentVal) accentVal.textContent = String(s.accent).toUpperCase();
+
+    const toggleButtons = [
+      ["hud-toggle-stats", "MONKE STATS HUD", s.showStats],
+      ["hud-toggle-lb", "ONLINE LIST HUD", s.showLeaderboard],
+      ["hud-toggle-keys", "WASD KEYS HUD", s.showKeystrokes],
+      ["hud-toggle-hint", "SHORTCUT BAR", s.showHint]
+    ];
+
+    toggleButtons.forEach(([btnId, label, isOn]) => {
+      const btn = document.getElementById(btnId);
+      if (btn) {
+        btn.textContent = `${label}: ${isOn ? "ON" : "OFF"}`;
+        btn.classList.toggle("active", Boolean(isOn));
+      }
+    });
+  };
+
+  window.updateHudStudioSetting = function (key, value) {
+    const s = getHudStudioState();
+    s[key] = key === "accent" ? String(value) : Number(value);
+    saveHudStudioState(s);
+    window.applyHudStudioSettings();
+    window.syncHudStudioUI();
+  };
+
+  window.toggleHudModuleVisibility = function (moduleKey) {
+    const s = getHudStudioState();
+    const map = {
+      stats: "showStats",
+      leaderboard: "showLeaderboard",
+      keystrokes: "showKeystrokes",
+      hint: "showHint"
+    };
+    const prop = map[moduleKey];
+    if (!prop) return;
+
+    s[prop] = !s[prop];
+    saveHudStudioState(s);
+
+    // Keep standard mod toggles aligned if present
+    if (window.gtagMods) {
+      if (moduleKey === "leaderboard") window.gtagMods.leaderboard = s[prop];
+      if (moduleKey === "keystrokes") window.gtagMods.keystrokes = s[prop];
+    }
+
+    window.playTerminalSfx?.("click");
+    window.applyHudStudioSettings();
+    window.syncHudStudioUI();
+  };
+
+  window.applyHudStudioPreset = function (presetName) {
+    const preset = HUD_PRESETS[presetName];
+    if (!preset) return;
+    saveHudStudioState({ ...preset });
+    if (window.gtagMods) {
+      window.gtagMods.leaderboard = preset.showLeaderboard;
+      window.gtagMods.keystrokes = preset.showKeystrokes;
+    }
+    window.playTerminalSfx?.("open");
+    window.applyHudStudioSettings();
+    window.syncHudStudioUI();
+    window.triggerModToast?.("HUD PRESET APPLIED", `LOADED ${presetName.toUpperCase()} LAYOUT.`);
+  };
+
+  window.resetHudStudio = function () {
+    localStorage.removeItem("gtag_hud_studio");
+    localStorage.removeItem("gtag_hud_positions");
+    DRAGGABLE_IDS.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.style.left = "";
+        el.style.top = "";
+        el.style.right = "";
+        el.style.bottom = "";
+      }
+    });
+    window.applyHudStudioSettings();
+    window.syncHudStudioUI();
+    window.playTerminalSfx?.("close");
+    window.triggerModToast?.("HUD STUDIO RESET", "RESTORED DEFAULT HUD STYLE & POSITIONS.");
+  };
+
+  // === KEYBINDS & REBINDING ===
   function updateKeybindUI() {
     ["toggle", "chat", "sounds"].forEach((action) => {
       const btn = document.getElementById(`bind-btn-${action}`);
@@ -54,6 +278,7 @@
     }
   };
 
+  // === DRAGGABLE HUD MODULES ===
   const DRAGGABLE_IDS = ["gtag-keystrokes", "gtag-leaderboard", "gtag-hud-hint", "gtag-stats-hud"];
 
   function loadSavedHudPositions() {
@@ -134,7 +359,7 @@
           if (el.dataset.wasHidden === "1") el.classList.add("gtag-hidden");
         }
       });
-      if (typeof syncModUI === "function") syncModUI();
+      window.applyHudStudioSettings();
       overlay?.classList.remove("gtag-hidden");
     }
     if (toggleBtn) toggleBtn.textContent = isEditingHud ? "DONE MOVING HUD" : "MOVE HUD MODULES";
@@ -144,9 +369,14 @@
     localStorage.removeItem("gtag_hud_positions");
     DRAGGABLE_IDS.forEach((id) => {
       const el = document.getElementById(id);
-      if (el) el.style.cssText = "";
+      if (el) {
+        el.style.left = "";
+        el.style.top = "";
+        el.style.right = "";
+        el.style.bottom = "";
+      }
     });
-    if (typeof syncModUI === "function") syncModUI();
+    window.applyHudStudioSettings();
     if (typeof triggerModToast === "function") {
       triggerModToast("HUD RESET", "ALL HUD MODULES RETURNED TO DEFAULT CORNERS.");
     }
@@ -188,7 +418,7 @@
     } else {
       if (!isUserSignedIn()) {
         if (typeof triggerModToast === "function") {
-          triggerModToast("SIGN IN REQUIRED", "SIGN IN WITH ELEMENT OR ENTER A GUEST NAME TO PLAY!");
+          triggerModToast("SIGN IN REQUIRED", "SIGN IN OR REGISTER A STUMP ACCOUNT TO PLAY!");
         }
         return;
       }
@@ -262,10 +492,20 @@
           window.loginElementAccount?.();
           return;
         }
-        if (activeId === "guest-nick-input") {
+        if (activeId === "normal-user-input" || activeId === "normal-pass-input") {
           e.preventDefault();
           e.stopImmediatePropagation();
-          window.loginAsGuest?.();
+          window.loginNormalAccount?.();
+          return;
+        }
+        if (
+          activeId === "normal-reg-user" ||
+          activeId === "normal-reg-pass" ||
+          activeId === "normal-reg-confirm"
+        ) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          window.registerNormalAccount?.();
           return;
         }
       }
@@ -310,5 +550,7 @@
   document.addEventListener("DOMContentLoaded", () => {
     initDraggableModules();
     updateKeybindUI();
+    window.applyHudStudioSettings();
+    window.syncHudStudioUI();
   });
 })();
