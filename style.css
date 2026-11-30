@@ -137,6 +137,88 @@ html, body {
 #gtag-cinematic .gtag-bar-top { top: 0; }
 #gtag-cinematic .gtag-bar-bottom { bottom: 0; }
 
+/* === LIVE FLOATING CUSTOM HUD CARDS (HUD STUDIO & INJECTOR) === */
+#gtag-custom-hud-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9550;
+}
+
+.custom-hud-floating-card {
+  position: fixed;
+  width: 215px;
+  background: rgba(10, 16, 20, 0.92);
+  border: 2px solid #4cc9f0;
+  border-radius: 10px;
+  padding: 8px 10px;
+  color: #e6f7ff;
+  font-size: 7.5px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.78);
+  pointer-events: auto;
+  z-index: 9555;
+}
+
+.custom-hud-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid #4cc9f0;
+  padding-bottom: 5px;
+  margin-bottom: 7px;
+  font-size: 7.5px;
+  cursor: move;
+}
+
+.custom-hud-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.custom-hud-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.custom-hud-btn {
+  width: 100%;
+  background: rgba(18, 28, 34, 0.92);
+  color: #e6f7ff;
+  border: 1.5px solid #4cc9f0;
+  border-radius: 6px;
+  padding: 6px 7px;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 6.5px;
+  cursor: pointer;
+  text-align: center;
+  transition: transform 0.1s ease, background 0.12s ease;
+}
+
+.custom-hud-btn:hover {
+  filter: brightness(1.2);
+}
+
+.custom-hud-btn:active {
+  transform: scale(0.97);
+}
+
+.custom-hud-slider-top {
+  display: flex;
+  justify-content: space-between;
+  font-size: 6.5px;
+  color: #cde8f6;
+}
+
+.custom-hud-stat-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 7px;
+  padding: 2px 0;
+}
+
 /* === ON-SCREEN HUD MODULES === */
 #gtag-keystrokes {
   position: fixed;
@@ -869,7 +951,11 @@ html, body {
 .gtag-mod-grid::-webkit-scrollbar,
 .gtag-changelog-box::-webkit-scrollbar,
 .banana-grid::-webkit-scrollbar,
-.injector-console::-webkit-scrollbar {
+.injector-console::-webkit-scrollbar,
+.injector-mod-list::-webkit-scrollbar,
+.hudstudio-canvas::-webkit-scrollbar,
+.hs-var-list::-webkit-scrollbar,
+.hs-inspector::-webkit-scrollbar {
   width: 6px;
 }
 
@@ -887,6 +973,61 @@ html, body {
 
 .chat-user {
   color: #ffaa00;
+}
+
+/* === SHARED HUD STUDIO CARD IN CHAT === */
+.chat-hud-share-card {
+  border: 2px solid #4cc9f0;
+  border-radius: 10px;
+  background: rgba(12, 24, 32, 0.92);
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+
+.chat-hud-share-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 7px;
+  margin-bottom: 6px;
+}
+
+.chat-hud-share-badge {
+  background: rgba(76, 201, 240, 0.18);
+  border: 1px solid #4cc9f0;
+  color: #4cc9f0;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 6px;
+}
+
+.chat-hud-share-body {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat-hud-share-title {
+  font-size: 8px;
+  color: #ffffff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-hud-install-btn {
+  border-color: #4cc9f0;
+  color: #4cc9f0;
+  font-size: 6.5px;
+  padding: 5px 7px;
+  white-space: nowrap;
+}
+
+.chat-hud-install-btn:hover {
+  background: #4cc9f0;
+  color: #081218;
 }
 
 .gtag-input-row {
@@ -932,22 +1073,376 @@ html, body {
   color: #ff6666;
 }
 
-/* === MONKE INJECTOR CONSOLE === */
+/* === HUD STUDIO WORKSPACE (DRAG-AND-DROP BLOCKS & VARIABLES) === */
+.hudstudio-topbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+#hudstudio-menu-name {
+  flex: 1;
+  min-width: 130px;
+  background: #091318;
+  border: 2px solid #4cc9f0;
+  border-radius: 7px;
+  color: #4cc9f0;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 7.5px;
+  padding: 6px 8px;
+  outline: none;
+}
+
+#hudstudio-accent-color {
+  width: 32px;
+  height: 28px;
+  background: transparent;
+  border: 2px solid #4cc9f0;
+  border-radius: 7px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.hudstudio-topbar .gtag-btn {
+  font-size: 6.5px;
+  padding: 6px 7px;
+}
+
+.hudstudio-workspace {
+  display: grid;
+  grid-template-columns: 1.05fr 1.25fr 1fr;
+  gap: 8px;
+  height: 245px;
+}
+
+.hudstudio-col {
+  border: 2px solid #1d3c4a;
+  border-radius: 10px;
+  background: rgba(8, 16, 20, 0.92);
+  padding: 7px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.hudstudio-col-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 6.5px;
+  color: #4cc9f0;
+  border-bottom: 1px solid #1d3c4a;
+  padding-bottom: 4px;
+  margin-bottom: 6px;
+  flex-shrink: 0;
+}
+
+.hudstudio-palette {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hs-palette-block {
+  background: #10242e;
+  border: 1.5px solid #4cc9f0;
+  border-radius: 6px;
+  color: #cdefff;
+  font-size: 6px;
+  padding: 5px 6px;
+  cursor: grab;
+  transition: background 0.12s ease, transform 0.1s ease;
+}
+
+.hs-palette-block:hover {
+  background: #4cc9f0;
+  color: #071318;
+}
+
+.hs-palette-block:active {
+  cursor: grabbing;
+  transform: scale(0.97);
+}
+
+.hs-var-creator {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 5px;
+}
+
+#hs-new-var-name,
+#hs-new-var-val {
+  width: 100%;
+  min-width: 0;
+  background: #060e12;
+  border: 1px solid #4cc9f0;
+  border-radius: 5px;
+  color: #4cc9f0;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 6px;
+  padding: 4px;
+  outline: none;
+}
+
+.hs-var-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.hs-var-list::-webkit-scrollbar-thumb,
+.hudstudio-canvas::-webkit-scrollbar-thumb,
+.hs-inspector::-webkit-scrollbar-thumb {
+  background: #4cc9f0;
+  border-radius: 4px;
+}
+
+.hs-var-chip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: rgba(76, 201, 240, 0.1);
+  border: 1px solid rgba(76, 201, 240, 0.4);
+  border-radius: 5px;
+  padding: 3px 5px;
+  font-size: 5.5px;
+  color: #9be2ff;
+}
+
+.hs-var-chip button {
+  background: transparent;
+  border: none;
+  color: #ff6666;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 7px;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.hudstudio-canvas {
+  flex: 1;
+  overflow-y: auto;
+  border: 1.5px dashed #2a5366;
+  border-radius: 8px;
+  background: #060d11;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hudstudio-canvas.drag-over {
+  border-color: #4cc9f0;
+  background: rgba(76, 201, 240, 0.1);
+}
+
+.hs-canvas-empty {
+  font-size: 6.5px;
+  color: #6b93a6;
+  line-height: 1.6;
+  text-align: center;
+  margin: auto 0;
+  padding: 10px;
+}
+
+.hs-canvas-block {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  background: #0f2029;
+  border: 1.5px solid #2b586e;
+  border-radius: 7px;
+  padding: 6px 7px;
+  cursor: pointer;
+}
+
+.hs-canvas-block.selected {
+  border-color: #4cc9f0;
+  box-shadow: 0 0 10px rgba(76, 201, 240, 0.35);
+  background: #142c38;
+}
+
+.hs-block-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.hs-block-badge {
+  font-size: 5.5px;
+  color: #4cc9f0;
+}
+
+.hs-block-title {
+  font-size: 6.5px;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hs-block-meta {
+  font-size: 5.5px;
+  color: #8cc5de;
+}
+
+.hs-block-actions button {
+  background: rgba(255, 68, 68, 0.16);
+  border: 1px solid #ff4444;
+  border-radius: 5px;
+  color: #ff6666;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 6.5px;
+  padding: 3px 5px;
+  cursor: pointer;
+}
+
+.hs-block-actions button:hover {
+  background: #ff4444;
+  color: #111;
+}
+
+.hs-inspector {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.hs-prop-label {
+  font-size: 5.5px;
+  color: #8cc5de;
+  margin-top: 2px;
+}
+
+.hs-prop-input,
+.hs-prop-select {
+  width: 100%;
+  box-sizing: border-box;
+  background: #060e12;
+  border: 1px solid #4cc9f0;
+  border-radius: 5px;
+  color: #e6f7ff;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 6px;
+  padding: 5px;
+  outline: none;
+}
+
+@media (max-width: 640px) {
+  .hudstudio-workspace {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+}
+
+/* === MONKE INJECTOR (CUSTOM MOD UPLOADER & CONSOLE) === */
+.injector-dropzone {
+  border: 2px dashed #00ff88;
+  border-radius: 10px;
+  background: rgba(0, 255, 136, 0.06);
+  padding: 12px 10px;
+  text-align: center;
+  cursor: pointer;
+  margin-bottom: 8px;
+  transition: background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.injector-dropzone:hover,
+.injector-dropzone.drag-over {
+  background: rgba(0, 255, 136, 0.16);
+  box-shadow: 0 0 14px rgba(0, 255, 136, 0.28);
+}
+
+.injector-mod-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 105px;
+  overflow-y: auto;
+  margin-bottom: 8px;
+  padding-right: 3px;
+}
+
+.injector-mod-list::-webkit-scrollbar-thumb,
+.injector-console::-webkit-scrollbar-thumb {
+  background: #00ff88;
+  border-radius: 4px;
+}
+
+.injector-empty-hint {
+  border: 1px solid #1b4d34;
+  border-radius: 8px;
+  background: #07130d;
+  color: #7cc9a2;
+  font-size: 6.5px;
+  text-align: center;
+  padding: 10px;
+}
+
+.injector-mod-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  border: 1.5px solid #1e573b;
+  border-radius: 8px;
+  background: #08160f;
+  padding: 7px 9px;
+}
+
+.injector-mod-card.injected {
+  border-color: #00ff88;
+  background: #0c2418;
+}
+
+.injector-mod-info {
+  min-width: 0;
+}
+
+.injector-mod-title {
+  font-size: 7.5px;
+  color: #e6fff2;
+  margin-bottom: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.injector-mod-ext {
+  color: #00ff88;
+  font-size: 6.5px;
+}
+
+.injector-mod-sub {
+  font-size: 6px;
+  color: #7cc9a2;
+}
+
+.injector-mod-actions {
+  display: flex;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
 .injector-console {
   border: 2px solid #1b4d34;
   border-radius: 10px;
   background: #06100b;
   color: #00ff88;
   padding: 8px 10px;
-  height: 78px;
+  height: 68px;
   overflow-y: auto;
-  font-size: 7px;
+  font-size: 6.5px;
   line-height: 1.65;
-}
-
-.injector-console::-webkit-scrollbar-thumb {
-  background: #00ff88;
-  border-radius: 4px;
 }
 
 /* === SLIDERS & MOD GRIDS === */
