@@ -70,7 +70,9 @@
   };
 
   const VIP_SOUNDS = new Set(["banshee", "airhorn", "shinyrock"]);
-  const INJECTOR_STORAGE_KEY = "gtag_injector_mods";
+  const INJECTOR_META_KEY = "gtag_injector_mods_v2";
+  const ZIP_DB_NAME = "GorillaModZipDB";
+  const ZIP_STORE_NAME = "archives";
 
   window.gtagMods = { ...DEFAULT_MODS };
   try {
@@ -80,24 +82,70 @@
     }
   } catch (_) {}
 
-  // === MONKE INJECTOR: CUSTOM CODED MOD LOADER & SANDBOXED RUNTIME ===
+  // === INDEXEDDB STORAGE FOR .ZIP ARCHIVE BLOBS ===
+  function openZipDB() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) {
+        reject(new Error("IndexedDB unavailable"));
+        return;
+      }
+      const req = indexedDB.open(ZIP_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(ZIP_STORE_NAME)) {
+          db.createObjectStore(ZIP_STORE_NAME);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function saveZipArchiveBuffer(modId, arrayBuffer) {
+    const db = await openZipDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(ZIP_STORE_NAME, "readwrite");
+      tx.objectStore(ZIP_STORE_NAME).put(arrayBuffer, modId);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  async function loadZipArchiveBuffer(modId) {
+    const db = await openZipDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(ZIP_STORE_NAME, "readonly");
+      const req = tx.objectStore(ZIP_STORE_NAME).get(modId);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function deleteZipArchiveBuffer(modId) {
+    try {
+      const db = await openZipDB();
+      const tx = db.transaction(ZIP_STORE_NAME, "readwrite");
+      tx.objectStore(ZIP_STORE_NAME).delete(modId);
+    } catch (_) {}
+  }
+
+  // === MONKE INJECTOR: .ZIP PACKAGE + .JS/.JSON LOADER & RUNTIME ===
   let uploadedMods = loadUploadedMods();
-  // Map<modId, { intervals: number[], timeouts: number[], listeners: Array<[target, type, fn, opts]>, elements: HTMLElement[], cleanupFns: Function[] }>
   const activeModRuntimes = new Map();
   let customCanvasFilterOverride = "";
 
   function loadUploadedMods() {
     try {
-      const parsed = JSON.parse(localStorage.getItem(INJECTOR_STORAGE_KEY) || "[]");
+      const parsed = JSON.parse(localStorage.getItem(INJECTOR_META_KEY) || "[]");
       if (Array.isArray(parsed)) {
-        return parsed.filter((m) => m && typeof m === "object" && m.id && m.code);
+        return parsed.filter((m) => m && typeof m === "object" && m.id && m.type);
       }
     } catch (_) {}
     return [];
   }
 
   function saveUploadedMods() {
-    localStorage.setItem(INJECTOR_STORAGE_KEY, JSON.stringify(uploadedMods));
+    localStorage.setItem(INJECTOR_META_KEY, JSON.stringify(uploadedMods));
   }
 
   function escapeHtml(str) {
@@ -124,17 +172,66 @@
     logEl.scrollTop = logEl.scrollHeight;
   }
 
+  function getMimeType(filePath) {
+    const ext = (filePath.split(".").pop() || "").toLowerCase();
+    const map = {
+      html: "text/html",
+      htm: "text/html",
+      css: "text/css",
+      js: "application/javascript",
+      mjs: "application/javascript",
+      json: "application/json",
+      png: "image/png",
+      jpg: "image/jpeg",
+      jpeg: "image/jpeg",
+      gif: "image/gif",
+      webp: "image/webp",
+      svg: "image/svg+xml",
+      mp3: "audio/mpeg",
+      wav: "audio/wav",
+      ogg: "audio/ogg",
+      woff: "font/woff",
+      woff2: "font/woff2",
+      ttf: "font/ttf",
+      txt: "text/plain"
+    };
+    return map[ext] || "application/octet-stream";
+  }
+
+  function normalizeZipRelPath(rawUrl) {
+    return String(rawUrl || "")
+      .split("#")[0]
+      .split("?")[0]
+      .replace(/^\.?\//, "")
+      .replace(/\\/g, "/");
+  }
+
+  function isExternalUrl(url) {
+    return /^(https?:|data:|blob:|mailto:|javascript:|#)/i.test(String(url || "").trim());
+  }
+
+  function ensureZipModLayer() {
+    let layer = document.getElementById("gtag-zip-mod-layer");
+    if (!layer) {
+      layer = document.createElement("div");
+      layer.id = "gtag-zip-mod-layer";
+      document.body.appendChild(layer);
+    }
+    return layer;
+  }
+
   function createModRuntimeAPI(modRecord) {
     const runtime = {
       intervals: [],
       timeouts: [],
       listeners: [],
       elements: [],
+      blobUrls: [],
       cleanupFns: []
     };
     activeModRuntimes.set(modRecord.id, runtime);
 
-    return {
+    const api = {
       modId: modRecord.id,
       modName: modRecord.name,
       log(msg) {
@@ -233,6 +330,8 @@
         if (typeof fn === "function") runtime.cleanupFns.push(fn);
       }
     };
+
+    return { runtime, api };
   }
 
   function teardownModRuntime(modId) {
@@ -246,14 +345,20 @@
         target.removeEventListener(type, fn, opts);
       } catch (_) {}
     });
-    runtime.elements.forEach((el) => {
-      try {
-        el.remove();
-      } catch (_) {}
-    });
     runtime.cleanupFns.forEach((fn) => {
       try {
         fn();
+      } catch (_) {}
+    });
+    runtime.elements.forEach((el) => {
+      try {
+        if (el.tagName === "IFRAME") el.src = "about:blank";
+        el.remove();
+      } catch (_) {}
+    });
+    runtime.blobUrls.forEach((url) => {
+      try {
+        URL.revokeObjectURL(url);
       } catch (_) {}
     });
 
@@ -264,15 +369,161 @@
     }
   }
 
-  function executeUploadedMod(modRecord, silent = false) {
+  async function executeZipModPackage(modRecord, runtime, api, silent = false) {
+    if (!window.JSZip) {
+      throw new Error("JSZip library not loaded. Check internet connection.");
+    }
+
+    const buffer = await loadZipArchiveBuffer(modRecord.id);
+    if (!buffer) {
+      throw new Error("ZIP archive missing from browser storage. Re-upload the .zip file.");
+    }
+
+    const zip = await window.JSZip.loadAsync(buffer);
+    const allFilePaths = Object.keys(zip.files).filter((path) => {
+      const entry = zip.files[path];
+      return !entry.dir && !path.startsWith("__MACOSX/") && !path.split("/").pop().startsWith(".");
+    });
+
+    // Locate index.html (either at root or inside a single top-level folder)
+    const htmlCandidates = allFilePaths
+      .filter((p) => p.toLowerCase() === "index.html" || p.toLowerCase().endsWith("/index.html"))
+      .sort((a, b) => a.split("/").length - b.split("/").length);
+
+    if (htmlCandidates.length === 0) {
+      throw new Error("ZIP must contain an index.html file.");
+    }
+
+    const indexPath = htmlCandidates[0];
+    const baseDir = indexPath.includes("/") ? indexPath.slice(0, indexPath.lastIndexOf("/") + 1) : "";
+
+    // Build Blob URLs for all optional files in the ZIP
+    const assetBlobMap = new Map();
+    const cssEntries = [];
+
+    for (const fullPath of allFilePaths) {
+      if (fullPath === indexPath) continue;
+      const relPath = baseDir && fullPath.startsWith(baseDir) ? fullPath.slice(baseDir.length) : fullPath;
+      const cleanRel = normalizeZipRelPath(relPath);
+      const mime = getMimeType(cleanRel);
+
+      if (mime === "text/css") {
+        const cssText = await zip.files[fullPath].async("string");
+        cssEntries.push({ cleanRel, cssText });
+      } else {
+        const rawBytes = await zip.files[fullPath].async("uint8array");
+        const blob = new Blob([rawBytes], { type: mime });
+        const blobUrl = URL.createObjectURL(blob);
+        runtime.blobUrls.push(blobUrl);
+        assetBlobMap.set(cleanRel, blobUrl);
+        assetBlobMap.set(cleanRel.toLowerCase(), blobUrl);
+      }
+    }
+
+    // Rewrite relative url(...) references inside CSS files to Blob URLs
+    for (const { cleanRel, cssText } of cssEntries) {
+      const rewrittenCss = cssText.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (match, quote, rawRef) => {
+        if (isExternalUrl(rawRef)) return match;
+        const norm = normalizeZipRelPath(rawRef);
+        const resolved = assetBlobMap.get(norm) || assetBlobMap.get(norm.toLowerCase());
+        return resolved ? `url("${resolved}")` : match;
+      });
+      const cssBlob = new Blob([rewrittenCss], { type: "text/css" });
+      const cssUrl = URL.createObjectURL(cssBlob);
+      runtime.blobUrls.push(cssUrl);
+      assetBlobMap.set(cleanRel, cssUrl);
+      assetBlobMap.set(cleanRel.toLowerCase(), cssUrl);
+    }
+
+    // Read and rewrite index.html relative src/href attributes
+    let indexHtml = await zip.files[indexPath].async("string");
+    indexHtml = indexHtml.replace(/\b(src|href|poster)\s*=\s*(['"])([^'"]+)\2/gi, (match, attr, quote, rawRef) => {
+      if (isExternalUrl(rawRef)) return match;
+      const norm = normalizeZipRelPath(rawRef);
+      const resolved = assetBlobMap.get(norm) || assetBlobMap.get(norm.toLowerCase());
+      return resolved ? `${attr}="${resolved}"` : match;
+    });
+
+    // Bridge GorillaModAPI & smart pointer-passthrough into the mod iframe
+    const assetObject = Object.fromEntries(assetBlobMap.entries());
+    const bridgeScript = `
+<style id="gorilla-zip-base-style">
+  html, body { background: transparent !important; margin: 0; padding: 0; }
+</style>
+<script>
+  (function() {
+    window.__MOD_ASSETS__ = ${JSON.stringify(assetObject)};
+    const parentApi = window.parent && window.parent.__GORILLA_ACTIVE_MOD_APIS__ && window.parent.__GORILLA_ACTIVE_MOD_APIS__[${JSON.stringify(modRecord.id)}];
+    if (parentApi) {
+      window.GorillaModAPI = Object.assign({}, parentApi, {
+        getAssetUrl: function(path) {
+          const clean = String(path || "").replace(/^\\.?\\//, "");
+          return window.__MOD_ASSETS__[clean] || window.__MOD_ASSETS__[clean.toLowerCase()] || path;
+        }
+      });
+      window.api = window.GorillaModAPI;
+    }
+
+    // Pass mouse clicks through transparent background areas to the game underneath,
+    // while keeping interactive mod UI panels/buttons clickable
+    function updatePointerCapture(e) {
+      if (!window.frameElement) return;
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      const hitUi = el && el !== document.documentElement && el !== document.body;
+      window.frameElement.style.pointerEvents = hitUi ? "auto" : "none";
+    }
+    window.parent.addEventListener("mousemove", updatePointerCapture, true);
+    window.addEventListener("mousemove", updatePointerCapture, true);
+    window.addEventListener("unload", function() {
+      try { window.parent.removeEventListener("mousemove", updatePointerCapture, true); } catch (_) {}
+    });
+  })();
+<\/script>`;
+
+    if (/<head[^>]*>/i.test(indexHtml)) {
+      indexHtml = indexHtml.replace(/<head[^>]*>/i, (m) => `${m}\n${bridgeScript}`);
+    } else {
+      indexHtml = `${bridgeScript}\n${indexHtml}`;
+    }
+
+    window.__GORILLA_ACTIVE_MOD_APIS__ = window.__GORILLA_ACTIVE_MOD_APIS__ || {};
+    window.__GORILLA_ACTIVE_MOD_APIS__[modRecord.id] = api;
+    api.onUnload(() => {
+      if (window.__GORILLA_ACTIVE_MOD_APIS__) {
+        delete window.__GORILLA_ACTIVE_MOD_APIS__[modRecord.id];
+      }
+    });
+
+    const htmlBlob = new Blob([indexHtml], { type: "text/html" });
+    const htmlBlobUrl = URL.createObjectURL(htmlBlob);
+    runtime.blobUrls.push(htmlBlobUrl);
+
+    const layer = ensureZipModLayer();
+    const iframe = document.createElement("iframe");
+    iframe.className = "zip-mod-overlay-frame";
+    iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-modals");
+    iframe.src = htmlBlobUrl;
+    layer.appendChild(iframe);
+    runtime.elements.push(iframe);
+
+    if (!silent) {
+      appendInjectorLog(`INJECTED .ZIP MOD: ${modRecord.name} (${allFilePaths.length} FILES) [OK]`);
+    }
+    return true;
+  }
+
+  async function executeUploadedMod(modRecord, silent = false) {
     teardownModRuntime(modRecord.id);
-    const api = createModRuntimeAPI(modRecord);
+    const { runtime, api } = createModRuntimeAPI(modRecord);
 
     try {
+      if (modRecord.type === "zip") {
+        return await executeZipModPackage(modRecord, runtime, api, silent);
+      }
+
       if (modRecord.type === "json") {
         const parsed = JSON.parse(modRecord.code);
 
-        // Case 1: Declarative mod preset JSON { name, mods: { ... } }
         if (parsed.mods && typeof parsed.mods === "object") {
           const previousSnapshot = { ...window.gtagMods };
           Object.entries(parsed.mods).forEach(([k, v]) => {
@@ -287,7 +538,6 @@
           return true;
         }
 
-        // Case 2: HUD Studio exported .hud.json menu
         if (Array.isArray(parsed.blocks)) {
           const accent = /^#[0-9a-fA-F]{6}$/.test(parsed.accent) ? parsed.accent : "#00ff88";
           const vars = { ...(parsed.variables || {}) };
@@ -395,7 +645,6 @@
         throw new Error("JSON must contain either a 'mods' object or HUD Studio 'blocks'.");
       }
 
-      // Execute custom coded .js mod with sandboxed GorillaModAPI
       const runner = new Function("api", "GorillaModAPI", `"use strict";\n${modRecord.code}`);
       runner(api, api);
       if (!silent) appendInjectorLog(`INJECTED JS MOD: ${modRecord.name} [OK]`);
@@ -427,7 +676,7 @@
     listEl.innerHTML = "";
 
     if (uploadedMods.length === 0) {
-      listEl.innerHTML = `<div class="injector-empty-hint">NO CUSTOM MODS UPLOADED YET. UPLOAD A .JS OR .JSON MOD FILE ABOVE.</div>`;
+      listEl.innerHTML = `<div class="injector-empty-hint">NO MOD PACKAGES UPLOADED YET. UPLOAD A .ZIP FILE WITH index.html ABOVE.</div>`;
       return;
     }
 
@@ -437,9 +686,10 @@
 
       const info = document.createElement("div");
       info.className = "injector-mod-info";
+      const fileBadge = mod.fileCount ? ` // ${mod.fileCount} FILES` : "";
       info.innerHTML = `
         <div class="injector-mod-title">${escapeHtml(mod.name)} <span class="injector-mod-ext">.${escapeHtml(mod.type.toUpperCase())}</span></div>
-        <div class="injector-mod-sub">${escapeHtml(mod.fileName)} // ${mod.enabled ? "INJECTED" : "STANDBY"}</div>
+        <div class="injector-mod-sub">${escapeHtml(mod.fileName)}${fileBadge} // ${mod.enabled ? "INJECTED" : "STANDBY"}</div>
       `;
 
       const actions = document.createElement("div");
@@ -450,16 +700,17 @@
       toggleBtn.style.fontSize = "6.5px";
       toggleBtn.style.borderColor = "#00ff88";
       toggleBtn.textContent = mod.enabled ? "EJECT" : "INJECT";
-      toggleBtn.onclick = () => {
+      toggleBtn.onclick = async () => {
         if (mod.enabled) {
           mod.enabled = false;
           teardownModRuntime(mod.id);
           saveUploadedMods();
           window.playTerminalSfx?.("close");
           appendInjectorLog(`EJECTED: ${mod.name}`);
+          window.triggerModToast?.("MOD EJECTED", `STOPPED ${mod.name}`);
         } else {
           mod.enabled = true;
-          const ok = executeUploadedMod(mod, false);
+          const ok = await executeUploadedMod(mod, false);
           if (ok) {
             saveUploadedMods();
             window.playTerminalSfx?.("open");
@@ -491,12 +742,15 @@
       delBtn.className = "gtag-btn modfeat-tab-btn";
       delBtn.style.fontSize = "6.5px";
       delBtn.textContent = "DEL";
-      delBtn.onclick = () => {
+      delBtn.onclick = async () => {
         teardownModRuntime(mod.id);
+        if (mod.type === "zip") {
+          await deleteZipArchiveBuffer(mod.id);
+        }
         uploadedMods = uploadedMods.filter((m) => m.id !== mod.id);
         saveUploadedMods();
         window.playTerminalSfx?.("click");
-        appendInjectorLog(`REMOVED MOD FILE: ${mod.fileName}`);
+        appendInjectorLog(`REMOVED MOD PACKAGE: ${mod.fileName}`);
         window.renderInjectorModList();
       };
       actions.appendChild(delBtn);
@@ -513,12 +767,63 @@
 
     for (const file of files) {
       const lower = file.name.toLowerCase();
-      if (!lower.endsWith(".js") && !lower.endsWith(".json")) {
-        appendInjectorLog(`SKIPPED UNSUPPORTED FILE: ${file.name} (USE .JS OR .JSON)`, true);
+      if (!lower.endsWith(".zip") && !lower.endsWith(".js") && !lower.endsWith(".json")) {
+        appendInjectorLog(`SKIPPED UNSUPPORTED FILE: ${file.name} (USE .ZIP, .JS, OR .JSON)`, true);
         continue;
       }
 
       try {
+        const modId = `mod_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+
+        if (lower.endsWith(".zip")) {
+          if (!window.JSZip) {
+            appendInjectorLog("JSZIP LIBRARY NOT LOADED — CANNOT UNPACK .ZIP", true);
+            continue;
+          }
+
+          const buffer = await file.arrayBuffer();
+          const zip = await window.JSZip.loadAsync(buffer);
+          const validFiles = Object.keys(zip.files).filter((p) => {
+            const entry = zip.files[p];
+            return !entry.dir && !p.startsWith("__MACOSX/") && !p.split("/").pop().startsWith(".");
+          });
+
+          const hasIndexHtml = validFiles.some(
+            (p) => p.toLowerCase() === "index.html" || p.toLowerCase().endsWith("/index.html")
+          );
+
+          if (!hasIndexHtml) {
+            appendInjectorLog(`REJECTED ${file.name}: MISSING index.html INSIDE .ZIP`, true);
+            window.playTerminalSfx?.("error");
+            window.triggerModToast?.("INVALID .ZIP MOD", `${file.name} MUST CONTAIN AN index.html FILE!`);
+            continue;
+          }
+
+          await saveZipArchiveBuffer(modId, buffer);
+
+          const displayName = file.name.replace(/\.zip$/i, "").slice(0, 24).toUpperCase() || "ZIP MOD";
+          const modRecord = {
+            id: modId,
+            name: displayName,
+            fileName: file.name,
+            type: "zip",
+            fileCount: validFiles.length,
+            enabled: true,
+            createdAt: Date.now()
+          };
+
+          uploadedMods.unshift(modRecord);
+          const ok = await executeUploadedMod(modRecord, false);
+          saveUploadedMods();
+
+          if (ok) {
+            window.playTerminalSfx?.("open");
+            window.triggerModToast?.("ZIP MOD INJECTED", `RUNNING ${modRecord.name} (${validFiles.length} FILES)!`);
+          }
+          continue;
+        }
+
+        // Legacy single .js or .json mod support
         const code = await file.text();
         const ext = lower.endsWith(".json") ? "json" : "js";
         let displayName = file.name.replace(/\.(hud\.json|json|js)$/i, "").toUpperCase();
@@ -536,7 +841,7 @@
         }
 
         const modRecord = {
-          id: `mod_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          id: modId,
           name: displayName || "CUSTOM MOD",
           fileName: file.name,
           type: ext,
@@ -546,7 +851,7 @@
         };
 
         uploadedMods.unshift(modRecord);
-        const ok = executeUploadedMod(modRecord, false);
+        const ok = await executeUploadedMod(modRecord, false);
         saveUploadedMods();
 
         if (ok) {
@@ -554,7 +859,7 @@
           window.triggerModToast?.("MOD UPLOADED & INJECTED", `LOADED ${modRecord.name}!`);
         }
       } catch (err) {
-        appendInjectorLog(`FAILED TO READ ${file.name}: ${err?.message || err}`, true);
+        appendInjectorLog(`FAILED TO LOAD ${file.name}: ${err?.message || err}`, true);
       }
     }
 
@@ -568,79 +873,129 @@
     });
     saveUploadedMods();
     window.playTerminalSfx?.("close");
-    appendInjectorLog("EJECTED ALL UPLOADED MODS.");
+    appendInjectorLog("EJECTED ALL UPLOADED MOD PACKAGES.");
     window.renderInjectorModList();
-    window.triggerModToast?.("ALL MODS EJECTED", "ALL CUSTOM CODED MODS STOPPED.");
+    window.triggerModToast?.("ALL MODS EJECTED", "ALL INJECTED MODS HAVE BEEN STOPPED.");
   };
 
-  window.downloadSampleModTemplate = function () {
-    const sampleCode = `// ==========================================
-// GORILLA OS 2.5 // CUSTOM CODED MOD TEMPLATE
-// Upload this .js file inside Monke Injector!
-// ==========================================
+  window.downloadSampleModTemplate = async function () {
+    if (!window.JSZip) {
+      window.triggerModToast?.("ERROR", "JSZIP NOT LOADED YET — TRY AGAIN IN A SECOND.");
+      return;
+    }
 
-api.log("Custom Monke Mod initialized!");
-api.toast("CUSTOM MOD LOADED", "Press [G] in-game for a speed boost pulse!");
+    const zip = new window.JSZip();
 
-let boostActive = false;
+    zip.file(
+      "index.html",
+      `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Sample Monke Zip Mod</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="mod-panel">
+    <div class="mod-title">ZIP HUD MOD</div>
+    <div id="mod-status">READY [G]</div>
+    <button id="boost-btn">PULSE BOOST</button>
+  </div>
+  <script src="mod.js"></script>
+</body>
+</html>
+`
+    );
 
-// Create a draggable floating HUD widget on screen
-const { body } = api.createWidget({
-  title: "SPEED PULSE MOD",
-  left: "14px",
-  top: "230px",
-  accent: "#00ff88",
-  html: \`
-    <div id="custom-mod-status" style="font-size:7px; color:#00ff88; margin-bottom:6px;">STATUS: READY [G]</div>
-    <button id="custom-mod-btn" class="custom-hud-btn" style="border-color:#00ff88;">PULSE BOOST</button>
-  \`
-});
+    zip.file(
+      "style.css",
+      `#mod-panel {
+  position: fixed;
+  top: 235px;
+  left: 14px;
+  width: 195px;
+  background: rgba(10, 22, 16, 0.92);
+  border: 2px solid #00ff88;
+  border-radius: 10px;
+  padding: 10px;
+  font-family: monospace;
+  color: #e6fff2;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.75);
+}
+.mod-title {
+  font-weight: bold;
+  font-size: 12px;
+  color: #00ff88;
+  margin-bottom: 6px;
+}
+#mod-status {
+  font-size: 11px;
+  margin-bottom: 8px;
+}
+#boost-btn {
+  width: 100%;
+  background: #103322;
+  color: #00ff88;
+  border: 1.5px solid #00ff88;
+  border-radius: 6px;
+  padding: 6px;
+  font-family: monospace;
+  font-weight: bold;
+  cursor: pointer;
+}
+#boost-btn:hover {
+  background: #00ff88;
+  color: #07140d;
+}
+`
+    );
+
+    zip.file(
+      "mod.js",
+      `// Runs inside your injected .zip mod!
+// You have full access to GorillaModAPI (log, toast, playSound, setMod, getMods, getAssetUrl).
+
+GorillaModAPI.log("index.html + style.css + mod.js running!");
+GorillaModAPI.toast("ZIP MOD LOADED", "Click PULSE BOOST or press [G]!");
+
+let active = false;
+const statusEl = document.getElementById("mod-status");
+const btn = document.getElementById("boost-btn");
 
 function triggerBoost() {
-  if (boostActive) return;
-  boostActive = true;
-  const statusEl = body.querySelector("#custom-mod-status");
-  if (statusEl) statusEl.textContent = "STATUS: BOOSTING!";
+  if (active) return;
+  active = true;
+  statusEl.textContent = "BOOSTING!";
+  GorillaModAPI.playSound("roundstart");
+  GorillaModAPI.setMod("speedlines", true);
+  GorillaModAPI.setMod("fov", 1.3);
 
-  api.playSound("roundstart");
-  api.setMod("speedlines", true);
-  api.setMod("fov", 1.3);
-
-  api.setTimeout(() => {
-    api.setMod("speedlines", false);
-    api.setMod("fov", 1.0);
-    boostActive = false;
-    if (statusEl) statusEl.textContent = "STATUS: READY [G]";
+  setTimeout(() => {
+    GorillaModAPI.setMod("speedlines", false);
+    GorillaModAPI.setMod("fov", 1.0);
+    statusEl.textContent = "READY [G]";
+    active = false;
   }, 2500);
 }
 
-body.querySelector("#custom-mod-btn")?.addEventListener("click", triggerBoost);
-
-// Listen for [G] key while playing
-api.onKeyDown((e) => {
-  if (e.key && e.key.toLowerCase() === "g") {
-    triggerBoost();
-  }
+btn.addEventListener("click", triggerBoost);
+window.parent.addEventListener("keydown", (e) => {
+  if (e.key && e.key.toLowerCase() === "g") triggerBoost();
 });
+`
+    );
 
-// Clean up if the mod is ejected
-api.onUnload(() => {
-  api.setMod("speedlines", false);
-  api.setMod("fov", 1.0);
-});
-`;
-
-    const blob = new Blob([sampleCode], { type: "application/javascript" });
+    const blob = await zip.generateAsync({ type: "blob" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "custom-monke-mod.js";
+    a.download = "sample-monke-mod.zip";
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
     window.playTerminalSfx?.("open");
-    window.triggerModToast?.("TEMPLATE DOWNLOADED", "SAVED custom-monke-mod.js!");
+    window.triggerModToast?.("TEMPLATE DOWNLOADED", "SAVED sample-monke-mod.zip!");
   };
 
   function bindInjectorFileInputs() {
@@ -1080,12 +1435,11 @@ api.onUnload(() => {
     requestAnimationFrame(animationTick);
   }
 
-  document.addEventListener("DOMContentLoaded", () => {
+  document.addEventListener("DOMContentLoaded", async () => {
     bindInjectorFileInputs();
-    // Auto-inject any previously enabled custom mods
-    uploadedMods.forEach((mod) => {
-      if (mod.enabled) executeUploadedMod(mod, true);
-    });
+    for (const mod of uploadedMods) {
+      if (mod.enabled) await executeUploadedMod(mod, true);
+    }
     window.renderInjectorModList();
     window.syncModUI();
     requestAnimationFrame(animationTick);
