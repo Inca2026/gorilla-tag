@@ -1629,3 +1629,23 @@ input[type="range"] {
   border-color: #c77dff !important;
   color: #e0aaff !important;
 }
+
+/* === HUD STUDIO POINTER DRAG GHOST === */
+.hs-drag-ghost {
+  position: fixed;
+  pointer-events: none;
+  z-index: 10050;
+  background: #142c38;
+  border: 2px solid #4cc9f0;
+  border-radius: 7px;
+  color: #e6f7ff;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 6.5px;
+  padding: 6px 9px;
+  box-shadow: 0 0 14px rgba(76, 201, 240, 0.55);
+  white-space: nowrap;
+}
+
+.hs-canvas-block.drop-target-hover {
+  border-top: 2px solid #00ff88;
+}
