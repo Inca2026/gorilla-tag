@@ -6,7 +6,7 @@
   <title>Gorilla Tag Web</title>
   <link rel="preconnect" href="https://googleapis.com" />
   <link href="https://googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=8" />
+  <link rel="stylesheet" href="style.css?v=9" />
 <script>
   window.addEventListener('error', function(e) {
     alert('SCRIPT ERROR: ' + e.message + '\nFile: ' + e.filename + '\nLine: ' + e.lineno);
@@ -72,32 +72,63 @@
           <button id="btn-tab-about" class="gtag-btn" onclick="switchTab('about')">ABOUT</button>
         </div>
       </div>
+
       <div id="tab-chat">
         <div id="matrix-login-box" class="gtag-panel-box">
-          <div style="font-size:8px; margin-bottom:10px; color:#ffaa00;">SIGN IN WITH ELEMENT FOR [★ VIP] MODS &amp; CHAT</div>
-          <div id="matrix-login-error" style="font-size:7px; margin-bottom:10px;"></div>
-          <div class="gtag-input-row" style="margin-bottom:8px;">
-            <span style="font-size:8px;">USER:</span>
-            <input id="matrix-user-input" type="text" placeholder="@user:matrix.org" />
+          <div style="font-size:8px; margin-bottom:8px; color:#ffaa00;">SIGN IN WITH ELEMENT FOR [★ VIP] OR USE A NORMAL ACCOUNT</div>
+          <div id="matrix-login-error" style="font-size:7px; margin-bottom:8px;"></div>
+
+          <div style="display:flex; gap:6px; margin-bottom:10px;">
+            <button id="auth-mode-normal-btn" type="button" class="gtag-btn active" style="font-size:7px;">NORMAL ACCOUNT</button>
+            <button id="auth-mode-vip-btn" type="button" class="gtag-btn vip-tab-btn" style="font-size:7px;">ELEMENT [★ VIP]</button>
           </div>
-          <div class="gtag-input-row" style="margin-bottom:10px;">
-            <span style="font-size:8px;">PASS:</span>
-            <input id="matrix-pass-input" type="password" placeholder="••••••••" />
-          </div>
-          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px;">
-            <button id="matrix-login-btn" class="gtag-btn">SIGN IN &amp; JOIN</button>
-            <a href="https://element.io" target="_blank" class="gtag-btn" style="text-decoration:none;">CREATE ACCOUNT</a>
-          </div>
-          <div style="border-top:1px solid #1f3d1f; padding-top:10px;">
+
+          <div id="normal-auth-panel">
             <div class="gtag-input-row" style="margin-bottom:8px;">
-              <span style="font-size:7px; white-space:nowrap;">GUEST NAME:</span>
-              <input id="guest-nick-input" type="text" maxlength="14" placeholder="MONKE_XXXX (SAVED)" style="font-size:9px;" />
-              <button id="matrix-guest-btn" class="gtag-btn" style="white-space:nowrap;">CONTINUE AS GUEST</button>
+              <span style="font-size:8px;">USER:</span>
+              <input id="normal-user-input" type="text" maxlength="16" placeholder="MONKE_NAME" />
+            </div>
+            <div class="gtag-input-row" style="margin-bottom:8px;">
+              <span style="font-size:8px;">PASS:</span>
+              <input id="normal-pass-input" type="password" placeholder="••••••••" />
+            </div>
+            <div id="normal-recovery-row" class="gtag-input-row gtag-hidden" style="margin-bottom:8px;">
+              <span style="font-size:7px;">RECOV:</span>
+              <input id="normal-recovery-input" type="text" placeholder="XXXX-XXXX-XXXX" />
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+              <button id="normal-login-btn" type="button" class="gtag-btn">LOGIN</button>
+              <button id="normal-register-btn" type="button" class="gtag-btn">CREATE ACCOUNT</button>
+              <button id="normal-recover-toggle-btn" type="button" class="gtag-btn" style="font-size:7px;">FORGOT PASS</button>
+            </div>
+          </div>
+
+          <div id="vip-auth-panel" class="gtag-hidden">
+            <div class="gtag-input-row" style="margin-bottom:8px;">
+              <span style="font-size:8px;">USER:</span>
+              <input id="matrix-user-input" type="text" placeholder="@user:matrix.org" />
+            </div>
+            <div class="gtag-input-row" style="margin-bottom:10px;">
+              <span style="font-size:8px;">PASS:</span>
+              <input id="matrix-pass-input" type="password" placeholder="••••••••" />
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+              <button id="matrix-login-btn" type="button" class="gtag-btn">SIGN IN &amp; JOIN</button>
+              <a href="https://element.io" target="_blank" class="gtag-btn" style="text-decoration:none;">CREATE ELEMENT</a>
+            </div>
+          </div>
+
+          <div style="border-top:1px solid #1f3d1f; padding-top:8px;">
+            <div class="gtag-input-row">
+              <span style="font-size:7px; white-space:nowrap;">QUICK GUEST:</span>
+              <input id="guest-nick-input" type="text" maxlength="14" placeholder="MONKE_XXXX" style="font-size:8px;" />
+              <button id="matrix-guest-btn" type="button" class="gtag-btn" style="white-space:nowrap; font-size:7px;">GUEST</button>
             </div>
           </div>
         </div>
 
         <div id="matrix-chat-box" class="gtag-hidden">
+          <div id="normal-recovery-banner" class="gtag-hidden" style="border:2px solid #ffaa00; background:#1a1408; padding:8px; margin-bottom:8px; font-size:7.5px; color:#ffdd44;"></div>
           <div style="display:flex; justify-content:space-between; align-items:center; font-size:8px; margin-bottom:8px;">
             <span id="matrix-room-label">STUMP // #GENERAL</span>
             <button id="matrix-logout-btn" class="gtag-btn" style="font-size:7px;">LOGOUT / SWITCH</button>
@@ -133,6 +164,7 @@
           <button class="gtag-btn" onclick="playMonkeSound('shinyrock')"> [★] SHINY ROCK CHIME</button>
         </div>
       </div>
+
       <div id="tab-mods" class="gtag-hidden">
         <div style="display:flex; justify-content:space-between; align-items:center; font-size:8px; margin-bottom:8px;">
           <span>STANDARD MOD MENU</span>
@@ -235,6 +267,7 @@
           </div>
         </div>
       </div>
+
       <div id="tab-settings" class="gtag-hidden">
         <div style="font-size:8px; margin-bottom:10px; color:#ffaa00;">KEYBINDS &amp; HUD MODULE LAYOUT</div>
         <div class="gtag-panel-box">
@@ -269,10 +302,12 @@
       </div>
     </div>
   </div>
-  <script src="soundboard.js?v=11"></script>
-  <script src="ui-keybinds.js?v=11"></script>
-  <script src="chat.js?v=11"></script>
-  <script src="banana-shop.js?v=11"></script>
+
+  <script src="soundboard.js?v=12"></script>
+  <script src="ui-keybinds.js?v=12"></script>
+  <script src="storage.js?v=1"></script>
+  <script src="chat.js?v=12"></script>
+  <script src="banana-shop.js?v=12"></script>
   <script>
     (async function bootGorillaTagUnity() {
       const statusEl = document.getElementById("gtag-load-status");
