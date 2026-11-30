@@ -2,12 +2,14 @@
   "use strict";
 
   const DEFAULT_SERVER = "https://matrix.org";
-  const GUEST_RELAY_USER = "@meebo:matrix.org";
-  const GUEST_RELAY_TOKEN = "mat_F1uoTtZA2AOFVWg2K3mzxHJd2OS6bO_0Q2Wpe";
-  const MOD_ACCESS_CODE = "elsd6932";
-
   const GENERAL_ROOM_ALIAS = "#stump-network-general:matrix.org";
   const RELAY_ROOM_ALIAS = "#stump-network-random:matrix.org";
+
+  let tokenConfig = {
+    guestRelayUser: "@meebo:matrix.org",
+    guestRelayToken: "",
+    modAccessCode: ""
+  };
 
   let activeServer = DEFAULT_SERVER;
   let activeToken = "";
@@ -35,6 +37,40 @@
 
   window.isMatrixConnected = false;
 
+  window.loadGorillaTokens = async function (forceReload = false) {
+    if (!forceReload && window.GorillaTokens?.guestRelayToken) {
+      tokenConfig = { ...tokenConfig, ...window.GorillaTokens };
+      return tokenConfig;
+    }
+
+    try {
+      const res = await fetch(`./tokens.json?t=${Date.now()}`, { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        tokenConfig = {
+          guestRelayUser: (data.guestRelayUser || "@meebo:matrix.org").trim(),
+          guestRelayToken: (data.guestRelayToken || "").trim(),
+          modAccessCode: (data.modAccessCode || "").trim()
+        };
+        window.GorillaTokens = tokenConfig;
+      }
+    } catch (err) {
+      console.warn("Could not load tokens.json:", err);
+    }
+
+    return tokenConfig;
+  };
+
+  window.getGorillaSessionAuth = function () {
+    return {
+      server: activeServer,
+      token: activeToken,
+      userId: activeUserId,
+      isGuest: isGuestMode,
+      displayName: window.getMyGorillaName()
+    };
+  };
+
   window.getMyGorillaName = function () {
     if (isGuestMode && guestDisplayNick) return guestDisplayNick;
     if (activeUserId) return activeUserId.replace(/^@/, "").split(":")[0];
@@ -51,7 +87,7 @@
     clearTimeout(inactivityTimer);
     if (!activeToken) return;
     inactivityTimer = setTimeout(() => {
-      logoutMatrixSession("DISCONNECTED AFTER 10 MIN INACTIVITY.");
+      window.logoutMatrixSession("DISCONNECTED AFTER 10 MIN INACTIVITY.");
     }, 10 * 60 * 1000);
   }
 
@@ -71,16 +107,18 @@
     const vipLocked = document.getElementById("vip-locked-view");
     const vipUnlocked = document.getElementById("vip-unlocked-view");
     const aboutStatus = document.getElementById("about-account-status");
+    const settingsUser = document.getElementById("settings-account-label");
     const isVip = Boolean(activeToken && !isGuestMode);
 
     vipLocked?.classList.toggle("gtag-hidden", isVip);
     vipUnlocked?.classList.toggle("gtag-hidden", !isVip);
 
-    if (aboutStatus) {
-      if (!activeToken) aboutStatus.textContent = "SIGNED OUT";
-      else if (isGuestMode) aboutStatus.textContent = `GUEST (${guestDisplayNick})`;
-      else aboutStatus.textContent = `[★ VIP] ${activeUserId}`;
-    }
+    let statusText = "SIGNED OUT";
+    if (activeToken && isGuestMode) statusText = `GUEST (${guestDisplayNick})`;
+    else if (activeToken) statusText = `[★ VIP] ${activeUserId}`;
+
+    if (aboutStatus) aboutStatus.textContent = statusText;
+    if (settingsUser) settingsUser.textContent = statusText;
   }
 
   async function resolveAndJoinRoom(aliasOrId) {
@@ -291,7 +329,8 @@
     if (body.startsWith("[TEMPBAN|") && body.endsWith("]")) {
       const [target, rawMins, modName] = body.slice(9, -1).split("|");
       const mins = Math.max(1, parseInt(rawMins, 10) || 5);
-      const isTargeted = target && (target.toLowerCase() === me || (target === "ALL" && (modName || "").toLowerCase() !== me));
+      const isTargeted =
+        target && (target.toLowerCase() === me || (target === "ALL" && (modName || "").toLowerCase() !== me));
       if (isTargeted) {
         localStorage.setItem("gtag_tempban_until", String(Date.now() + mins * 60 * 1000));
         localStorage.setItem("gtag_tempban_by", modName || "MODERATOR");
@@ -333,7 +372,7 @@
 
     let displaySender = senderId.replace(/^@/, "").split(":")[0];
     let displayText = rawBody;
-    let isVip = senderId !== GUEST_RELAY_USER;
+    let isVip = senderId !== tokenConfig.guestRelayUser;
 
     const guestMatch = rawBody.match(/^\[GUEST\|([^\]]+)\]\s*(.*)$/);
     if (guestMatch) {
@@ -369,7 +408,7 @@
 
         if (!res.ok) {
           if (res.status === 401) {
-            logoutMatrixSession("SESSION EXPIRED — PLEASE SIGN IN AGAIN.");
+            window.logoutMatrixSession("SESSION EXPIRED — PLEASE SIGN IN AGAIN.");
             break;
           }
           await new Promise((r) => setTimeout(r, 3000));
@@ -411,6 +450,8 @@
     clearInterval(heartbeatTimer);
     heartbeatTimer = setInterval(sendPresenceHeartbeat, 25000);
     startMatrixSyncLoop();
+
+    await window.GorillaStorage?.pullFromCloud?.();
   }
 
   window.loginElementAccount = async function () {
@@ -462,8 +503,12 @@
   };
 
   window.loginAsGuest = async function () {
-    if (!GUEST_RELAY_TOKEN || GUEST_RELAY_TOKEN === "PASTE_MEEBO_ACCESS_TOKEN_HERE") {
-      setLoginError("GUEST RELAY TOKEN NOT SET IN CHAT.JS YET.");
+    await window.loadGorillaTokens();
+    const relayToken = tokenConfig.guestRelayToken;
+    const relayUser = tokenConfig.guestRelayUser || "@meebo:matrix.org";
+
+    if (!relayToken || relayToken === "PASTE_MEEBO_ACCESS_TOKEN_HERE") {
+      setLoginError("SET guestRelayToken IN tokens.json FIRST.");
       return;
     }
 
@@ -476,11 +521,10 @@
     localStorage.setItem("gtag_saved_guest_nick", nick);
     sessionStorage.setItem("gtag_guest_active", "1");
     sessionStorage.setItem("gtag_guest_nick", nick);
-    sessionStorage.setItem("gtag_guest_token", GUEST_RELAY_TOKEN);
 
     activeServer = DEFAULT_SERVER;
-    activeToken = GUEST_RELAY_TOKEN;
-    activeUserId = GUEST_RELAY_USER;
+    activeToken = relayToken;
+    activeUserId = relayUser;
     isGuestMode = true;
     guestDisplayNick = nick;
 
@@ -488,7 +532,7 @@
     await enterConnectedSession();
   };
 
-  function logoutMatrixSession(reason = "") {
+  window.logoutMatrixSession = function (reason = "") {
     isSyncRunning = false;
     syncAbortCtrl?.abort();
     clearInterval(heartbeatTimer);
@@ -497,19 +541,27 @@
     activeToken = "";
     activeUserId = "";
     isGuestMode = false;
+    guestDisplayNick = "";
     syncSinceToken = "";
     window.isMatrixConnected = false;
 
     localStorage.removeItem("gtag_mx_token");
     localStorage.removeItem("gtag_mx_user");
     sessionStorage.removeItem("gtag_guest_active");
-    sessionStorage.removeItem("gtag_guest_token");
+    sessionStorage.removeItem("gtag_guest_nick");
+
+    const chatBox = document.getElementById("chat-messages");
+    if (chatBox) chatBox.innerHTML = "";
 
     document.getElementById("matrix-chat-box")?.classList.add("gtag-hidden");
     document.getElementById("matrix-login-box")?.classList.remove("gtag-hidden");
     updateAccountStatusUI();
+    window.playTerminalSfx?.("close");
+
     if (reason) setLoginError(reason);
-  }
+    window.toggleOverlay?.(true, "chat");
+    window.triggerModToast?.("SIGNED OUT", reason || "YOU HAVE BEEN SIGNED OUT OF GORILLA OS.");
+  };
 
   window.sendStumpChatInput = async function () {
     const input = document.getElementById("chat-input");
@@ -538,16 +590,18 @@
   };
 
   // === MOD FEATURES (TEMP BAN & SET BANANA COUNT) ===
-  window.unlockModFeatures = function () {
+  window.unlockModFeatures = async function () {
+    await window.loadGorillaTokens();
     const input = document.getElementById("modfeatures-code-input");
     const errEl = document.getElementById("modfeatures-code-error");
     const entered = (input?.value || "").trim();
+    const expectedCode = tokenConfig.modAccessCode;
 
-    if (!MOD_ACCESS_CODE || MOD_ACCESS_CODE === "PASTE_MOD_CODE_HERE") {
-      if (errEl) errEl.textContent = "MODERATOR CODE NOT SET IN CHAT.JS.";
+    if (!expectedCode || expectedCode === "PASTE_MOD_CODE_HERE") {
+      if (errEl) errEl.textContent = "SET modAccessCode IN tokens.json FIRST.";
       return;
     }
-    if (entered !== MOD_ACCESS_CODE) {
+    if (entered !== expectedCode) {
       if (errEl) errEl.textContent = "INVALID MODERATOR CODE.";
       window.playTerminalSfx?.("error");
       return;
@@ -613,6 +667,7 @@
 
   document.addEventListener("DOMContentLoaded", async () => {
     startTempBanWatchdog();
+    await window.loadGorillaTokens();
 
     const savedGuest = localStorage.getItem("gtag_saved_guest_nick");
     const guestInput = document.getElementById("guest-nick-input");
@@ -620,7 +675,7 @@
 
     document.getElementById("matrix-login-btn")?.addEventListener("click", window.loginElementAccount);
     document.getElementById("matrix-guest-btn")?.addEventListener("click", window.loginAsGuest);
-    document.getElementById("matrix-logout-btn")?.addEventListener("click", () => logoutMatrixSession());
+    document.getElementById("matrix-logout-btn")?.addEventListener("click", () => window.logoutMatrixSession());
     document.getElementById("chat-send-btn")?.addEventListener("click", window.sendStumpChatInput);
     document.getElementById("btn-add-room")?.addEventListener("click", async () => {
       const alias = prompt("ENTER MATRIX ROOM ALIAS (#room:matrix.org):");
