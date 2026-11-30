@@ -1,4 +1,4 @@
-(function initGorillaBananaShop() {
+(function initGorillaBananaShopAndDisplaynames() {
   "use strict";
 
   const SHOP_CATALOG = [
@@ -50,6 +50,13 @@
       price: 150
     },
     {
+      id: "premium_displayname",
+      type: "displayname",
+      title: "PREMIUM DISPLAYNAME",
+      desc: "Set a custom chat displayname + custom hex name color synced to cloud.",
+      price: 200
+    },
+    {
       id: "theme_void",
       type: "theme",
       themeClass: "theme-void",
@@ -66,7 +73,6 @@
     }
   ];
 
-  // Initialize default starter balance on first visit
   if (localStorage.getItem("gtag_bananas") === null) {
     localStorage.setItem("gtag_bananas", "50");
   }
@@ -122,7 +128,7 @@
       hud.id = "gtag-stats-hud";
       hud.title = "Drag to move";
       hud.innerHTML = `
-        <div class="gtag-stats-header"><span>MONKE STATS</span><span>OS 2.0</span></div>
+        <div class="gtag-stats-header"><span>MONKE STATS</span><span>OS 2.5</span></div>
         <div class="gtag-stat-row"><span>BANANAS:</span><span id="hud-stat-bn" class="gtag-stat-banana">0 BN</span></div>
         <div class="gtag-stat-row"><span>PLAYTIME:</span><span id="hud-stat-time" class="gtag-stat-val">00:00</span></div>
         <div class="gtag-stat-row"><span>CHAT TAG:</span><span id="hud-stat-tag" class="gtag-stat-val">NONE</span></div>
@@ -150,7 +156,7 @@
     }
   }
 
-  function applyEquippedCosmetics() {
+  window.applyEquippedCosmetics = function () {
     const equipped = getEquippedState();
     const owned = getOwnedItems();
     const terminal = document.querySelector(".gtag-terminal");
@@ -176,7 +182,14 @@
     }
 
     updateBananaDisplays();
-  }
+  };
+
+  window.getPremiumNameColor = function () {
+    const owned = getOwnedItems();
+    if (!owned.has("premium_displayname")) return "";
+    const color = (localStorage.getItem("gtag_premium_name_color") || "").trim();
+    return /^#[0-9a-fA-F]{6}$/.test(color) ? color : "#ffaa00";
+  };
 
   window.getBananaChatTags = function () {
     const equipped = getEquippedState();
@@ -201,8 +214,9 @@
     if (!body || !body.startsWith("[BANANA_SET|") || !body.endsWith("]")) return;
     const [target, rawAmt] = body.slice(12, -1).split("|");
     const me = (window.getMyGorillaName?.() || "").toLowerCase();
+    const rawUser = (window.getAccountUsername?.() || "").toLowerCase();
 
-    if (!target || (target !== "ALL" && target.toLowerCase() !== me)) return;
+    if (!target || (target !== "ALL" && target.toLowerCase() !== me && target.toLowerCase() !== rawUser)) return;
 
     const newAmt = setBananas(parseInt(rawAmt, 10) || 0);
     window.renderBananaShopApp?.();
@@ -239,7 +253,7 @@
     }
 
     saveEquippedState(equipped);
-    applyEquippedCosmetics();
+    window.applyEquippedCosmetics();
     window.renderBananaShopApp();
   }
 
@@ -251,6 +265,8 @@
     const owned = getOwnedItems();
     const equipped = getEquippedState();
     const customPrefix = localStorage.getItem("gtag_custom_prefix") || "PRO";
+    const savedDisplayname = localStorage.getItem("gtag_premium_displayname") || window.getAccountUsername?.() || "";
+    const savedNameColor = localStorage.getItem("gtag_premium_name_color") || "#ffaa00";
 
     container.innerHTML = "";
 
@@ -262,6 +278,51 @@
     `;
     container.appendChild(header);
 
+    // Premium Displayname & Name Color Editor (when unlocked)
+    if (owned.has("premium_displayname")) {
+      const dnBox = document.createElement("div");
+      dnBox.className = "gtag-panel-box";
+      dnBox.style.padding = "8px 10px";
+      dnBox.style.marginBottom = "8px";
+      dnBox.style.borderColor = "#ffaa00";
+      dnBox.innerHTML = `
+        <div style="font-size:7px; color:#ffaa00; margin-bottom:6px;">[★] PREMIUM DISPLAYNAME &amp; CHAT COLOR</div>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <input id="premium-dn-input" type="text" maxlength="18" value="${savedDisplayname.replace(/"/g, "&quot;")}" placeholder="DISPLAYNAME" style="flex:1; min-width:130px; background:#0a0a04; border:1px solid #ffaa00; border-radius:6px; color:#ffdd44; font-family:'Press Start 2P', monospace; font-size:8px; padding:5px;" />
+          <input id="premium-dn-color" type="color" value="${savedNameColor}" title="Chat Name Color" style="width:34px; height:26px; background:transparent; border:1px solid #ffaa00; border-radius:6px; cursor:pointer;" />
+          <button id="save-premium-dn-btn" class="banana-buy-btn owned" style="white-space:nowrap;">APPLY NAME</button>
+          <button id="clear-premium-dn-btn" class="banana-buy-btn" style="white-space:nowrap;">RESET</button>
+        </div>
+      `;
+      container.appendChild(dnBox);
+
+      dnBox.querySelector("#save-premium-dn-btn")?.addEventListener("click", () => {
+        const rawName = (dnBox.querySelector("#premium-dn-input")?.value || "")
+          .replace(/[\[\]|]/g, "")
+          .trim()
+          .slice(0, 18);
+        const pickedColor = dnBox.querySelector("#premium-dn-color")?.value || "#ffaa00";
+        if (rawName) {
+          localStorage.setItem("gtag_premium_displayname", rawName);
+        } else {
+          localStorage.removeItem("gtag_premium_displayname");
+        }
+        localStorage.setItem("gtag_premium_name_color", pickedColor);
+        window.refreshAccountHeaderStatus?.();
+        window.playTerminalSfx?.("open");
+        window.triggerModToast?.("DISPLAYNAME UPDATED", `ACTIVE NAME: ${window.getMyGorillaName()}`);
+      });
+
+      dnBox.querySelector("#clear-premium-dn-btn")?.addEventListener("click", () => {
+        localStorage.removeItem("gtag_premium_displayname");
+        localStorage.setItem("gtag_premium_name_color", "#ffaa00");
+        window.refreshAccountHeaderStatus?.();
+        window.renderBananaShopApp();
+        window.triggerModToast?.("DISPLAYNAME RESET", `REVERTED TO ${window.getAccountUsername()}`);
+      });
+    }
+
+    // Custom 10-Char Chat Prefix Editor (when unlocked)
     if (owned.has("tag_custom")) {
       const customBox = document.createElement("div");
       customBox.className = "gtag-panel-box";
@@ -283,7 +344,7 @@
         localStorage.setItem("gtag_custom_prefix", cleaned || "MONKE");
         equipped.badge = "tag_custom";
         saveEquippedState(equipped);
-        applyEquippedCosmetics();
+        window.applyEquippedCosmetics();
         window.renderBananaShopApp();
         window.triggerModToast?.("TAG SAVED", `ACTIVE CHAT PREFIX: [${cleaned || "MONKE"}]`);
       });
@@ -297,7 +358,8 @@
       const isEquipped =
         (item.type === "theme" && (equipped.theme || "theme_default") === item.id) ||
         ((item.type === "badge" || item.type === "custom_badge") && equipped.badge === item.id) ||
-        (item.type === "reticle" && equipped.reticle === item.id);
+        (item.type === "reticle" && equipped.reticle === item.id) ||
+        (item.type === "displayname" && isOwned);
 
       const card = document.createElement("div");
       card.className = "banana-card";
@@ -314,6 +376,8 @@
       btn.className = `banana-buy-btn ${isOwned ? "owned" : ""}`;
       if (!isOwned) {
         btn.textContent = `UNLOCK // ${item.price} BN`;
+      } else if (item.type === "displayname") {
+        btn.textContent = "UNLOCKED (EDIT ABOVE)";
       } else if (isEquipped) {
         btn.textContent = item.type === "theme" ? "EQUIPPED" : "EQUIPPED (UNEQUIP)";
       } else {
@@ -331,12 +395,12 @@
     container.appendChild(grid);
   };
 
-  // Playtime tracker & passive +5 BN/minute reward
+  // Playtime tracker & passive +5 BN/minute reward (auto-synced via storage.js)
   setInterval(() => {
     const isConnected = Boolean(
       window.isMatrixConnected ||
       localStorage.getItem("gtag_mx_token") ||
-      sessionStorage.getItem("gtag_guest_active") === "1"
+      localStorage.getItem("gtag_normal_user")
     );
     if (!isConnected) return;
 
@@ -354,7 +418,7 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     ensureStatsHud();
-    applyEquippedCosmetics();
+    window.applyEquippedCosmetics();
     window.renderBananaShopApp();
   });
 })();
